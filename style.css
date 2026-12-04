@@ -5398,3 +5398,16 @@ body {
   font-size: .95rem;
   font-weight: 400;
 }
+
+/* Cartões da capa ao lado do celular, sem cobrir a logomarca */
+@media (min-width: 861px) { .capa__grade { grid-template-columns: 1.05fr .95fr; } }
+.capa__visual { display: flex; align-items: center; gap: 22px; }
+.capa__visual .celular--capa { flex: none; }
+.capa__cartoes { display: flex; flex-direction: column; gap: 16px; }
+.capa__cartoes .flutuante { position: static; }
+.capa__cartoes .flutuante--alerta { margin-left: 26px; }
+@media (max-width: 1080px) and (min-width: 861px), (max-width: 600px) {
+  .capa__visual { flex-direction: column; }
+  .capa__cartoes { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 10px; }
+  .capa__cartoes .flutuante--alerta { margin-left: 0; }
+}
