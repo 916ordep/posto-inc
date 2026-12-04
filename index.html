@@ -6,13 +6,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Posto Inc.</title>
   <meta name="description"
-    content="Apresentação acadêmica do Posto Inc., aplicativo que traça a rota do motorista, encontra os postos no caminho e compara preços, avaliações e carregadores elétricos.">
+    content="Posto Inc.: aplicativo que encontra o combustível mais barato no seu trajeto, alerta sobre postos com denúncias de combustível adulterado, incentiva a denúncia e funciona como extensão do CarPlay, Android Auto, Waze e Maps.">
   <link rel="icon" href="img/icone-posto-inc.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&family=Montserrat:wght@500;600;700;800&family=Outfit:wght@300;400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="style.css">
+  <script>document.documentElement.classList.add("js");</script>
 </head>
 
 <body>
@@ -203,6 +205,30 @@
       <circle cx="12" cy="12" r="6" />
       <circle cx="12" cy="12" r="2" />
     </symbol>
+    <symbol id="i-painel" viewBox="0 0 24 24">
+      <rect x="2" y="4" width="20" height="13" rx="2" />
+      <path d="M8 21h8M12 17v4" />
+    </symbol>
+    <symbol id="i-telefone" viewBox="0 0 24 24">
+      <path
+        d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" />
+    </symbol>
+    <symbol id="i-microfone" viewBox="0 0 24 24">
+      <rect x="9" y="2" width="6" height="12" rx="3" />
+      <path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M8 22h8" />
+    </symbol>
+    <symbol id="i-recibo" viewBox="0 0 24 24">
+      <path d="M4 2v20l3-2 3 2 2-2 2 2 3-2 3 2V2l-3 2-3-2-2 2-2-2-3 2z" />
+      <path d="M8 8h8M8 12h8M8 16h5" />
+    </symbol>
+    <symbol id="i-olho" viewBox="0 0 24 24">
+      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </symbol>
+    <symbol id="i-sino" viewBox="0 0 24 24">
+      <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+    </symbol>
   </svg>
 
   <div class="progresso" aria-hidden="true"><span id="barra-progresso"></span></div>
@@ -218,11 +244,10 @@
       </button>
       <nav id="menu" class="menu">
         <a href="#introducao">Introdução</a>
-        <a href="#objetivos">Objetivos</a>
-        <a href="#identidade">Identidade</a>
+        <a href="#pilares">Missão</a>
         <a href="#funcionalidades">Funcionalidades</a>
-        <a href="#comunidade">Comunidade</a>
         <a href="#alertas">Alertas</a>
+        <a href="#integracoes">No carro</a>
         <a href="#prototipo">Protótipo</a>
         <a href="#tecnologias">Tecnologias</a>
       </nav>
@@ -232,12 +257,48 @@
   <main id="conteudo" tabindex="-1">
     <!-- ===== Capa ===== -->
     <section id="capa" class="slide capa">
+      <div class="capa__fundo" aria-hidden="true">
+        <span class="aurora aurora--1"></span>
+        <span class="aurora aurora--2"></span>
+        <span class="aurora aurora--3"></span>
+        <span class="capa__linhas"></span>
+      </div>
       <div class="container capa__grade">
         <div>
-          <span class="selo">Apresentação de projeto acadêmico</span>
+          <span class="selo"><span class="selo__ponto" aria-hidden="true"></span>Projeto acadêmico · Práticas
+            Extensionistas</span>
           <h1 class="capa__titulo"><span class="ouro">Posto</span> Inc.</h1>
-          <p class="capa__subtitulo">Mobilidade urbana: o aplicativo que encontra o posto mais barato e confiável no
-            seu trajeto pela cidade</p>
+          <p class="capa__subtitulo">
+            <span class="visualmente-oculto">Encontre o posto mais barato, mais confiável e mais bem avaliado no seu
+              caminho e ajude a tirar o combustível adulterado das ruas.</span>
+            <span aria-hidden="true">Encontre o posto <span class="rotativo" id="rotativo"
+                data-palavras="mais barato|mais confiável|mais bem avaliado|mais perto">mais barato</span> no seu caminho
+              e ajude a tirar o combustível adulterado das ruas.</span>
+          </p>
+          <ul class="capa__pilares">
+            <li><a href="#pilares" data-pilar="economizar"><svg class="ic">
+                  <use href="#i-dinheiro" />
+                </svg>Economia</a></li>
+            <li><a href="#alertas"><svg class="ic">
+                  <use href="#i-escudo" />
+                </svg>Conscientização</a></li>
+            <li><a href="#alertas"><svg class="ic">
+                  <use href="#i-megafone" />
+                </svg>Denúncia</a></li>
+            <li><a href="#integracoes"><svg class="ic">
+                  <use href="#i-painel" />
+                </svg>CarPlay, Waze e Maps</a></li>
+          </ul>
+          <div class="capa__acoes">
+            <a href="#introducao" class="botao">Conhecer o projeto<svg class="ic">
+                <use href="#i-direita" />
+              </svg></a>
+            <a href="#prototipo" class="botao botao--contorno"><svg class="ic ic--cheio">
+                <use href="#i-play" />
+              </svg>Testar o protótipo</a>
+          </div>
+          <details class="ficha-dobravel" open>
+            <summary>Ficha do projeto</summary>
           <dl class="ficha">
             <div>
               <dt>Disciplina</dt>
@@ -256,20 +317,48 @@
               <dd>Universidade de Vassouras — <span class="ano-atual"></span></dd>
             </div>
           </dl>
-          <div class="capa__acoes">
-            <a href="#introducao" class="botao">Iniciar apresentação</a>
-            <a href="#prototipo" class="botao botao--contorno">Ir direto ao protótipo</a>
-          </div>
+          </details>
         </div>
 
-        <div class="celular celular--capa" aria-hidden="true">
-          <div class="celular__entalhe"></div>
-          <div class="celular__tela abertura">
-            <img src="img/icone-posto-inc.png" alt="" class="abertura__icone">
-            <img src="img/logo-posto-inc-preto.png" alt="" class="abertura__logo">
-            <p>Encontre o melhor posto<br>no seu caminho</p>
-            <span class="abertura__carregando"></span>
+        <div class="capa__visual" id="capa-visual" aria-hidden="true">
+          <div class="celular celular--capa">
+            <div class="celular__entalhe"></div>
+            <div class="celular__tela abertura">
+              <img src="img/icone-posto-inc.png" alt="" class="abertura__icone">
+              <img src="img/logo-posto-inc-preto.png" alt="" class="abertura__logo">
+              <p>Encontre o melhor posto<br>no seu caminho</p>
+              <span class="abertura__carregando"></span>
+            </div>
           </div>
+          <div class="flutuante flutuante--preco">
+            <span class="flutuante__icone flutuante__icone--verde"><svg class="ic">
+                <use href="#i-queda" />
+              </svg></span>
+            <span><small>Mais barato na rota</small><b>R$ 5,49/L</b></span>
+          </div>
+          <div class="flutuante flutuante--alerta">
+            <span class="flutuante__icone flutuante__icone--vermelho"><svg class="ic">
+                <use href="#i-alerta" />
+              </svg></span>
+            <span><small>Posto Trevo</small><b>Alerta de adulteração</b></span>
+          </div>
+          <div class="flutuante flutuante--carro">
+            <span class="flutuante__icone"><svg class="ic">
+                <use href="#i-painel" />
+              </svg></span>
+            <span><small>Também no painel</small><b>CarPlay · Android Auto</b></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="faixa-rolante" aria-hidden="true">
+        <div class="faixa-rolante__trilho">
+          <span>Menor preço na rota</span><span>Alerta de combustível adulterado</span><span>Denúncia em poucos
+            toques</span><span>Avaliação de motorista para motorista</span><span>Apple CarPlay</span><span>Android
+            Auto</span><span>Waze</span><span>Google Maps e Apple Maps</span><span>Carregadores elétricos</span>
+          <span>Menor preço na rota</span><span>Alerta de combustível adulterado</span><span>Denúncia em poucos
+            toques</span><span>Avaliação de motorista para motorista</span><span>Apple CarPlay</span><span>Android
+            Auto</span><span>Waze</span><span>Google Maps e Apple Maps</span><span>Carregadores elétricos</span>
         </div>
       </div>
     </section>
@@ -296,6 +385,10 @@
             <p>O <strong class="ouro">Posto Inc.</strong> reúne essas informações em um só lugar: o aplicativo funciona
               como um GPS e, durante o trajeto, mostra quais postos estão mais baratos, quais são os mais bem avaliados
               pela comunidade de motoristas e quais têm carregador para carro elétrico.</p>
+            <p>Mas o projeto vai além do preço: ele também <strong>alerta sobre postos com denúncias de combustível
+                adulterado</strong> e <strong>incentiva o motorista a denunciar</strong>. E não fica só no celular:
+              na versão final, o Posto Inc. funciona como extensão do <strong>CarPlay, Android Auto, Waze e
+                Maps</strong>.</p>
           </div>
           <div class="cartoes-info">
             <div class="cartao-info"><svg class="ic">
@@ -331,31 +424,163 @@
       </div>
     </section>
 
-    <!-- ===== 2. Problema ===== -->
-    <section id="problema" class="slide slide--alternado">
+    <!-- ===== 2. Problema e missão ===== -->
+    <section id="pilares" class="slide slide--alternado">
       <div class="container">
         <header class="slide__cabecalho">
           <span class="slide__numero">02</span>
-          <h2>Problema de pesquisa</h2>
+          <h2>Problema e missão</h2>
         </header>
         <blockquote class="pergunta">
+          <span class="pergunta__rotulo">Problema de pesquisa</span>
           Como ajudar o motorista a escolher, <em>sem sair do seu trajeto pela cidade</em>, o posto de combustível que
           oferece o melhor equilíbrio entre preço, qualidade e serviços?
+          <span class="pergunta__contexto">Hoje ele não sabe o preço dos postos à frente no caminho, perde tempo e
+            combustível em desvios e não tem como saber se o posto é confiável.</span>
         </blockquote>
-        <div class="grade-3">
-          <article class="cartao">
-            <h3>Falta de informação</h3>
-            <p>O motorista não sabe o preço praticado pelos postos que estão à frente no caminho.</p>
-          </article>
-          <article class="cartao">
-            <h3>Desvios desnecessários</h3>
-            <p>Procurar um posto mais barato fora da rota consome tempo e combustível e aumenta o trânsito e as emissões
-              na cidade.</p>
-          </article>
-          <article class="cartao">
-            <h3>Pouca confiança</h3>
-            <p>Avaliações genéricas não dizem se o preço anunciado confere ou se o carregador está funcionando.</p>
-          </article>
+        <p class="lead">O Posto Inc. nasceu para fazer o motorista economizar, mas tem uma missão maior: <strong
+            class="ouro">proteger quem dirige do combustível adulterado</strong> e transformar cada motorista em um
+          fiscal da qualidade do combustível na sua cidade.</p>
+
+        <div class="pilares">
+          <div class="pilares__abas" role="tablist" aria-label="Pilares do Posto Inc.">
+            <button type="button" role="tab" class="pilar-aba" id="aba-economizar" aria-controls="painel-economizar"
+              aria-selected="true">
+              <span class="pilar-aba__icone"><svg class="ic">
+                  <use href="#i-dinheiro" />
+                </svg></span>
+              <span><b>Economizar</b><small>O menor preço comparado na sua rota</small></span>
+            </button>
+            <button type="button" role="tab" class="pilar-aba" id="aba-conscientizar"
+              aria-controls="painel-conscientizar" aria-selected="false" tabindex="-1">
+              <span class="pilar-aba__icone"><svg class="ic">
+                  <use href="#i-escudo" />
+                </svg></span>
+              <span><b>Conscientizar</b><small>Cuidado com postos denunciados</small></span>
+            </button>
+            <button type="button" role="tab" class="pilar-aba" id="aba-denunciar" aria-controls="painel-denunciar"
+              aria-selected="false" tabindex="-1">
+              <span class="pilar-aba__icone"><svg class="ic">
+                  <use href="#i-megafone" />
+                </svg></span>
+              <span><b>Denunciar</b><small>Incentivo à denúncia de adulteração</small></span>
+            </button>
+            <button type="button" role="tab" class="pilar-aba" id="aba-integrar" aria-controls="painel-integrar"
+              aria-selected="false" tabindex="-1">
+              <span class="pilar-aba__icone"><svg class="ic">
+                  <use href="#i-painel" />
+                </svg></span>
+              <span><b>Integrar</b><small>No CarPlay, Android Auto, Waze e Maps</small></span>
+            </button>
+          </div>
+
+          <div class="pilares__paineis">
+            <div class="pilar-painel" role="tabpanel" id="painel-economizar" aria-labelledby="aba-economizar">
+              <div class="pilar-painel__texto">
+                <h3>Pague menos sem sair do caminho</h3>
+                <p>O app compara o preço de cada combustível entre os postos da sua rota e mostra qual compensa de
+                  verdade, já considerando o desvio até ele.</p>
+                <ul class="lista-check">
+                  <li>Gasolina, etanol, diesel e recarga elétrica.</li>
+                  <li>Preços confirmados pela comunidade de motoristas.</li>
+                  <li>“Vale a pena ir?”: o custo real de cada parada.</li>
+                </ul>
+              </div>
+              <div class="pilar-painel__visual">
+                <div class="comparador" aria-label="Exemplo de comparação de preços entre três postos fictícios">
+                  <span class="comparador__titulo">Gasolina comum · na sua rota</span>
+                  <div class="barra-preco" style="--v:.92"><span>Posto Serra</span><i></i><b>R$ 5,89</b></div>
+                  <div class="barra-preco barra-preco--alerta" style="--v:.62"><span>Posto Trevo <em>alerta</em></span><i></i><b>R$ 5,64</b></div>
+                  <div class="barra-preco barra-preco--melhor" style="--v:.72"><span>Posto Ipê <em>melhor
+                        escolha</em></span><i></i><b>R$ 5,71</b></div>
+                  <small>O Posto Trevo é o mais barato, mas tem alerta de adulteração: o app recomenda o Posto
+                    Ipê.</small>
+                </div>
+              </div>
+            </div>
+
+            <div class="pilar-painel" role="tabpanel" id="painel-conscientizar" aria-labelledby="aba-conscientizar"
+              hidden>
+              <div class="pilar-painel__texto">
+                <h3>Barato demais pode sair caro</h3>
+                <p>Combustível adulterado danifica o motor, aumenta o consumo e polui mais. O app avisa antes de você
+                  parar em um posto com denúncias e explica o porquê.</p>
+                <ul class="lista-check">
+                  <li>Dados de fiscalização da ANP e reclamações no Procon.</li>
+                  <li>Selo vermelho, âmbar ou verde em cada posto.</li>
+                  <li>Dicas para reconhecer os sinais de combustível ruim.</li>
+                </ul>
+              </div>
+              <div class="pilar-painel__visual">
+                <div class="mini-alerta">
+                  <span class="mini-alerta__icone"><svg class="ic">
+                      <use href="#i-alerta" />
+                    </svg></span>
+                  <div>
+                    <b>Atenção: Posto Trevo</b>
+                    <p>Autuado pela ANP por combustível fora das especificações há 1 mês.</p>
+                    <small>Fonte: ANP · exemplo fictício</small>
+                  </div>
+                </div>
+                <div class="niveis-mini">
+                  <span class="niveis-mini__item niveis-mini__item--grave">Alerta</span>
+                  <span class="niveis-mini__item niveis-mini__item--atencao">Em apuração</span>
+                  <span class="niveis-mini__item niveis-mini__item--ok">Sem ocorrências</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="pilar-painel" role="tabpanel" id="painel-denunciar" aria-labelledby="aba-denunciar" hidden>
+              <div class="pilar-painel__texto">
+                <h3>Cada denúncia protege o próximo motorista</h3>
+                <p>Desconfiou do combustível? Em poucos toques você registra a reclamação no app, alerta a comunidade e
+                  recebe o caminho para levar o caso à ANP e ao Procon.</p>
+                <ul class="lista-check">
+                  <li>Denúncia guiada, com foto da nota fiscal.</li>
+                  <li>Selo “em apuração” até a conclusão da fiscalização.</li>
+                  <li>Reputação na comunidade para quem contribui.</li>
+                </ul>
+                <a href="#alertas" class="link-seta">Ver alertas e reclamações<svg class="ic">
+                    <use href="#i-direita" />
+                  </svg></a>
+              </div>
+              <div class="pilar-painel__visual">
+                <ol class="mini-passos">
+                  <li><b>Posto</b><span>Posto Trevo</span></li>
+                  <li><b>Problema</b><span>Motor falhando após abastecer</span></li>
+                  <li><b>Comprovante</b><span>Foto da nota fiscal anexada</span></li>
+                  <li class="mini-passos__fim"><b>Enviado</b><span>Comunidade alertada · ANP e Procon indicados</span>
+                  </li>
+                </ol>
+              </div>
+            </div>
+
+            <div class="pilar-painel" role="tabpanel" id="painel-integrar" aria-labelledby="aba-integrar" hidden>
+              <div class="pilar-painel__texto">
+                <h3>Onde você já dirige</h3>
+                <p>Além de app para celular, o Posto Inc. vai funcionar como extensão das plataformas que o motorista
+                  já usa ao volante, sem trocar de app nem mexer no celular enquanto dirige.</p>
+                <ul class="lista-check">
+                  <li>Na tela da central multimídia do carro.</li>
+                  <li>Dentro do aplicativo de navegação favorito.</li>
+                  <li>Com avisos por voz e parada em um toque.</li>
+                </ul>
+                <a href="#integracoes" class="link-seta">Ver integrações<svg class="ic">
+                    <use href="#i-direita" />
+                  </svg></a>
+              </div>
+              <div class="pilar-painel__visual">
+                <ul class="plataformas">
+                  <li>Apple CarPlay</li>
+                  <li>Android Auto</li>
+                  <li>Waze</li>
+                  <li>Google Maps</li>
+                  <li>Apple Maps</li>
+                  <li>App Posto Inc.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -382,6 +607,8 @@
               <li>Comparar os preços por tipo de combustível e indicar os carregadores elétricos.</li>
               <li>Criar um sistema próprio de avaliação, feito de usuário para usuário.</li>
               <li>Sinalizar postos com denúncias de combustível adulterado (ANP e Procon) e receber reclamações.</li>
+              <li>Conscientizar o motorista sobre os riscos do combustível adulterado e incentivar a denúncia.</li>
+              <li>Funcionar como extensão do CarPlay, Android Auto, Waze e Maps.</li>
               <li>Permitir o cadastro do veículo e o controle do consumo de combustível.</li>
               <li>Salvar postos favoritos e rotas frequentes.</li>
             </ul>
@@ -390,76 +617,11 @@
       </div>
     </section>
 
-    <!-- ===== 4. Identidade visual ===== -->
-    <section id="identidade" class="slide slide--alternado">
+    <!-- ===== 5. Funcionalidades ===== -->
+    <section id="funcionalidades" class="slide slide--alternado">
       <div class="container">
         <header class="slide__cabecalho">
           <span class="slide__numero">04</span>
-          <h2>Identidade visual</h2>
-        </header>
-        <div class="identidade">
-          <div class="identidade__marca">
-            <div class="identidade__logo">
-              <img src="img/logo-posto-inc.png"
-                alt="Logomarca do Posto Inc.: a letra P com um bico de bomba de combustível e uma gota, seguida da palavra osto e de INC.">
-            </div>
-            <h3>Conceito da marca</h3>
-            <p>O “P” de <strong>Posto</strong> ganha um bico de bomba de combustível e uma gota: a letra vira o próprio
-              ato de abastecer. O dourado representa valor e economia; o preto transmite sobriedade e confiança,
-              qualidades de um serviço que protege o motorista da cidade.</p>
-            <div class="variacoes">
-              <figure class="variacao">
-                <img src="img/icone-posto-inc.png"
-                  alt="Ícone do aplicativo: a letra P com bico e gota sobre fundo dourado" class="variacao__icone">
-                <figcaption>Ícone do aplicativo</figcaption>
-              </figure>
-              <figure class="variacao">
-                <span class="variacao__fundo"><img src="img/logo-posto-inc-ouro.png"
-                    alt="Versão da logomarca em dourado sobre fundo preto"></span>
-                <figcaption>Versão para fundos escuros</figcaption>
-              </figure>
-            </div>
-          </div>
-          <div class="identidade__sistema">
-            <h3>Paleta de cores</h3>
-            <ul class="paleta">
-              <li><span class="amostra" style="--c:#C9A227"></span><b>Dourado da marca</b><small>#C9A227 · logomarca,
-                  títulos e botões · 8,7:1 com texto preto</small></li>
-              <li><span class="amostra" style="--c:#0D0D0D"></span><b>Preto da marca</b><small>#0D0D0D · letras da
-                  logomarca e fundos</small></li>
-              <li><span class="amostra" style="--c:#ECECEC"></span><b>Texto claro</b><small>#ECECEC · 16,8:1 sobre o
-                  preto</small></li>
-              <li><span class="amostra" style="--c:#0B7A3E"></span><b>Verde</b><small>#0B7A3E · posto mais barato ·
-                  5,4:1 com texto branco</small></li>
-              <li><span class="amostra" style="--c:#C8102E"></span><b>Vermelho</b><small>#C8102E · alerta de
-                  adulteração · 5,9:1 com texto branco</small></li>
-              <li><span class="amostra" style="--c:#E0A100"></span><b>Âmbar</b><small>#E0A100 · denúncia em
-                  apuração</small></li>
-            </ul>
-            <h3>Tipografia</h3>
-            <div class="tipos">
-              <div class="tipo tipo--titulo"><span class="tipo__amostra" aria-hidden="true">Aa</span>
-                <div><b>Montserrat</b><small>Títulos. Geométrica, no mesmo estilo das letras da logomarca.</small></div>
-              </div>
-              <div class="tipo tipo--texto"><span class="tipo__amostra" aria-hidden="true">Aa</span>
-                <div><b>Lexend</b><small>Textos da apresentação. Fonte criada para facilitar a leitura.</small></div>
-              </div>
-              <div class="tipo tipo--app"><span class="tipo__amostra" aria-hidden="true">Aa</span>
-                <div><b>Outfit</b><small>Interface do aplicativo. Compacta e legível em telas pequenas.</small></div>
-              </div>
-            </div>
-            <p class="nota-rodape">As combinações de texto e fundo seguem o contraste mínimo de 4,5:1 da WCAG 2.1
-              (nível AA).</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ===== 5. Funcionalidades ===== -->
-    <section id="funcionalidades" class="slide">
-      <div class="container">
-        <header class="slide__cabecalho">
-          <span class="slide__numero">05</span>
           <h2>Funcionalidades do aplicativo</h2>
         </header>
         <div class="grade-3 grade-3--compacta">
@@ -522,10 +684,10 @@
     </section>
 
     <!-- ===== 6. Comunidade ===== -->
-    <section id="comunidade" class="slide slide--alternado">
+    <section id="comunidade" class="slide">
       <div class="container">
         <header class="slide__cabecalho">
-          <span class="slide__numero">06</span>
+          <span class="slide__numero">05</span>
           <h2>Sistema de avaliação comunitária</h2>
         </header>
         <div class="duas-colunas">
@@ -547,10 +709,10 @@
     </section>
 
     <!-- ===== 7. Alertas de adulteração ===== -->
-    <section id="alertas" class="slide">
+    <section id="alertas" class="slide slide--alternado">
       <div class="container">
         <header class="slide__cabecalho">
-          <span class="slide__numero">07</span>
+          <span class="slide__numero">06</span>
           <h2>Alerta de adulteração e reclamações</h2>
         </header>
         <div class="duas-colunas">
@@ -653,6 +815,113 @@
       </div>
     </section>
 
+    <!-- ===== Integrações: CarPlay, Android Auto, Waze, Maps ===== -->
+    <section id="integracoes" class="slide">
+      <div class="container">
+        <header class="slide__cabecalho">
+          <span class="slide__numero">07</span>
+          <h2>Do celular para o painel do carro</h2>
+        </header>
+        <p class="lead">Além de aplicativo para celular, na versão final o Posto Inc. vai constar como
+          <strong class="ouro">extensão do Apple CarPlay, do Android Auto, do Waze e dos apps de mapas</strong>: os
+          preços e os alertas aparecem onde o motorista já está olhando, sem precisar pegar o celular.
+        </p>
+
+        <div class="integracoes">
+          <div class="integracoes__abas" role="tablist" aria-label="Plataformas de integração">
+            <button type="button" role="tab" class="int-aba" data-plataforma="carplay" aria-selected="true"
+              aria-controls="tela-carro">Apple CarPlay</button>
+            <button type="button" role="tab" class="int-aba" data-plataforma="androidauto" aria-selected="false"
+              aria-controls="tela-carro" tabindex="-1">Android Auto</button>
+            <button type="button" role="tab" class="int-aba" data-plataforma="waze" aria-selected="false"
+              aria-controls="tela-carro" tabindex="-1">Waze</button>
+            <button type="button" role="tab" class="int-aba" data-plataforma="maps" aria-selected="false"
+              aria-controls="tela-carro" tabindex="-1">Google Maps e Apple Maps</button>
+          </div>
+
+          <div class="painel-carro">
+            <div class="painel-carro__moldura">
+              <div class="tela-carro" id="tela-carro" role="tabpanel" data-modo="painel" aria-live="polite">
+                <aside class="tela-carro__doca" aria-hidden="true">
+                  <span class="tela-carro__hora">9:41</span>
+                  <span class="doca-icone doca-icone--ativo"><img src="img/icone-posto-inc.png" alt=""></span>
+                  <span class="doca-icone"><svg class="ic">
+                      <use href="#i-navegar" />
+                    </svg></span>
+                  <span class="doca-icone"><svg class="ic">
+                      <use href="#i-telefone" />
+                    </svg></span>
+                  <span class="doca-icone"><svg class="ic">
+                      <use href="#i-microfone" />
+                    </svg></span>
+                </aside>
+                <div class="tela-carro__mapa" aria-hidden="true">
+                  <svg viewBox="0 0 400 240" preserveAspectRatio="xMidYMid slice">
+                    <rect width="400" height="240" fill="#16181b" />
+                    <path d="M-20 60 H420 M-20 150 H420 M90 -20 V260 M260 -20 V260 M340 -20 V260" stroke="#24272b"
+                      stroke-width="14" />
+                    <path d="M-20 200 C 80 200, 120 120, 200 120 S 330 50, 420 40" stroke="#0d0d0d"
+                      stroke-width="14" fill="none" stroke-linecap="round" />
+                    <path class="tela-carro__rota" d="M-20 200 C 80 200, 120 120, 200 120 S 330 50, 420 40"
+                      stroke="#c9a227" stroke-width="8" fill="none" stroke-linecap="round" />
+                    <g transform="translate(140 141)">
+                      <circle r="13" fill="#c8102e" stroke="#fff" stroke-width="3" />
+                      <path d="M0 -6 V2" stroke="#fff" stroke-width="2.6" stroke-linecap="round" />
+                      <circle cy="6" r="1.6" fill="#fff" />
+                    </g>
+                    <g transform="translate(290 76)">
+                      <circle r="13" fill="#0b7a3e" stroke="#fff" stroke-width="3" />
+                      <path d="M-5 0 l3.5 3.5 L5 -4" stroke="#fff" stroke-width="2.6" fill="none"
+                        stroke-linecap="round" stroke-linejoin="round" />
+                    </g>
+                    <g transform="translate(60 196)">
+                      <circle r="9" fill="#0d0d0d" stroke="#c9a227" stroke-width="3" />
+                    </g>
+                  </svg>
+                </div>
+                <div class="tela-carro__cartao">
+                  <span class="tela-carro__origem" id="tela-carro-origem">Posto Inc. no CarPlay</span>
+                  <b class="tela-carro__titulo">Posto Ipê · R$ 5,71</b>
+                  <span class="tela-carro__info">Gasolina comum · 1,8 km à frente, na rota</span>
+                  <span class="tela-carro__aviso"><svg class="ic">
+                      <use href="#i-alerta" />
+                    </svg>Posto Trevo evitado: alerta de adulteração</span>
+                  <span class="tela-carro__botao">Adicionar parada</span>
+                </div>
+                <div class="tela-carro__voz" aria-hidden="true"><svg class="ic">
+                    <use href="#i-microfone" />
+                  </svg><span id="tela-carro-voz">“Posto Inc., onde está a gasolina mais barata?”</span></div>
+              </div>
+            </div>
+            <p class="nota-rodape">Ilustração com interface e postos fictícios. As integrações dependem das regras e da
+              aprovação de cada plataforma.</p>
+          </div>
+
+          <div class="integracoes__texto">
+            <h3 id="int-titulo">Apple CarPlay</h3>
+            <p id="int-descricao">O Posto Inc. aparece como app na central multimídia do carro: lista dos postos da
+              rota, preços e alertas em letras grandes, com toque único para navegar.</p>
+            <ul class="recursos-carro">
+              <li><svg class="ic">
+                  <use href="#i-microfone" />
+                </svg><span><b>Comando de voz</b>Peça o posto mais barato sem tirar as mãos do volante.</span></li>
+              <li><svg class="ic">
+                  <use href="#i-alerta" />
+                </svg><span><b>Aviso falado de adulteração</b>O app avisa quando a rota passa por um posto com
+                  alerta.</span></li>
+              <li><svg class="ic">
+                  <use href="#i-pino" />
+                </svg><span><b>Parada em um toque</b>O posto escolhido entra como parada na navegação.</span></li>
+              <li><svg class="ic">
+                  <use href="#i-olho" />
+                </svg><span><b>Feito para não distrair</b>Telas simples, botões grandes e nada de digitar com o carro
+                  andando.</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ===== 8. Fluxo ===== -->
     <section id="fluxo" class="slide slide--alternado">
       <div class="container">
@@ -662,7 +931,7 @@
         </header>
         <ol class="fluxo">
           <li><b>Entrada</b><span>O usuário informa partida, destino e combustível do seu carro.</span></li>
-          <li><b>Cálculo da rota</b><span>O algoritmo de Dijkstra encontra o menor caminho.</span></li>
+          <li><b>Cálculo da rota</b><span>O serviço de rotas encontra o menor caminho pelas ruas reais.</span></li>
           <li><b>Identificação</b><span>São selecionados os postos que ficam sobre o trajeto.</span></li>
           <li><b>Comparação</b><span>Preços, avaliações da comunidade e carregadores são comparados.</span></li>
           <li><b>Resultado</b><span>O app mostra os melhores postos, as distâncias e o custo da viagem.</span></li>
@@ -693,7 +962,9 @@
                   <section class="vista ativa" data-vista="inicio">
                     <div class="mapa-area">
                       <svg id="mapa" preserveAspectRatio="xMidYMid meet" role="group"
-                        aria-label="Mapa fictício com a rota e os postos"></svg>
+                        aria-label="Mapa de demonstração com a rota e os postos"></svg>
+                      <div id="mapa-real" class="mapa-real" role="region" aria-label="Mapa com a rota e os postos"
+                        hidden></div>
                     </div>
 
                     <button type="button" class="busca" id="busca">
@@ -832,17 +1103,19 @@
 
           <!-- Explicação ao lado do celular -->
           <div class="prototipo__explicacao">
-            <p class="aviso">Interaja com o celular. Os pontos (de A a F), os postos, os preços, os usuários e as
-              avaliações são <strong>fictícios</strong>. Os dados que você cadastrar ficam salvos apenas neste
-              navegador.</p>
+            <p class="aviso">Interaja com o celular. O mapa mostra <strong>ruas e postos reais</strong> de Maricá (RJ),
+              com dados do OpenStreetMap. O trajeto começa no campus da Universidade de Vassouras em Maricá, mas você
+              pode escolher qualquer partida e destino. Os dados que você
+              cadastrar ficam salvos apenas neste navegador.</p>
             <ol class="roteiro">
-              <li data-acao="inicio"><b>Rota e postos no caminho</b><span>Toque na barra de busca para escolher o
-                  trajeto. Arraste o painel para ver a lista e use o botão de reprodução para simular a viagem.</span>
+              <li data-acao="inicio"><b>Rota e postos no caminho</b><span>Toque na barra de busca e digite a partida e
+                  o destino. Arraste o painel para ver a lista e use o botão de reprodução para simular a viagem.</span>
               </li>
               <li data-acao="posto"><b>Detalhes e avaliações</b><span>Abra um posto para ver preços, serviços e as
                   avaliações feitas por outros motoristas. Publique a sua.</span></li>
-              <li data-acao="alertas"><b>Alertas e reclamações</b><span>Veja os postos com denúncias na ANP e no Procon
-                  do seu estado, a reputação de cada um e registre uma reclamação.</span></li>
+              <li data-acao="alertas"><b>Alertas e reclamações</b><span>Registre uma reclamação e veja a reputação de cada
+                  posto. No mapa de demonstração, veja como funcionam os alertas de adulteração da ANP e do
+                  Procon.</span></li>
               <li data-acao="favoritos"><b>Favoritos e rotas frequentes</b><span>Salve os postos e os trajetos que você
                   repete no dia a dia.</span></li>
               <li data-acao="atividade"><b>Consumo de combustível</b><span>Registre abastecimentos e acompanhe o consumo
@@ -880,20 +1153,29 @@
               <li>JavaScript</li>
               <li>SVG</li>
               <li>localStorage</li>
+              <li>Leaflet</li>
+              <li>Esri</li>
+              <li>OpenStreetMap</li>
+              <li>OSRM</li>
+              <li>Overpass API</li>
             </ul>
-            <p>O protótipo roda diretamente no navegador. O mapa é um grafo fictício: os pontos e cruzamentos são
-              vértices, e as ruas são arestas com peso igual ao comprimento. Perfil, carro, favoritos, abastecimentos
-              e avaliações são gravados no armazenamento local do navegador.</p>
-            <h3>Algoritmo de Dijkstra</h3>
-            <p>Para encontrar o menor caminho entre a partida e o destino, foi utilizado o algoritmo de Dijkstra.
-              Os postos localizados nas arestas desse caminho são selecionados, e a distância até cada um é medida
-              ao longo do trajeto, e não em linha reta.</p>
+            <p>O protótipo roda diretamente no navegador. O mapa usa a biblioteca Leaflet com o mapa-base da Esri. Os dados de
+              ruas e postos são do OpenStreetMap: a rota de carro é calculada pelo OSRM, os postos do trajeto vêm da Overpass API e a
+              busca de endereços usa o Nominatim. Perfil, carro, favoritos, abastecimentos e avaliações são gravados
+              no armazenamento local do navegador.</p>
+            <h3>Postos no caminho e algoritmo de Dijkstra</h3>
+            <p>Um posto é considerado “no caminho” quando fica a até 150 metros da linha da rota, e a distância até ele
+              é medida ao longo do trajeto, e não em linha reta. Postos a até 2,5 km entram na comparação do
+              “Vale a pena ir?”. O modo de demonstração usa um grafo próprio, em que o menor caminho é calculado com
+              o algoritmo de Dijkstra.</p>
           </div>
           <div>
             <h3>Proposta para a versão final</h3>
             <ul class="lista-check">
               <li>Aplicativo multiplataforma (Android e iOS), com tecnologias como Flutter ou React Native.</li>
               <li>Integração com serviço de mapas e geolocalização (GPS) do celular.</li>
+              <li>Extensões para Apple CarPlay e Android Auto e integração com Waze, Google Maps e Apple Maps.</li>
+              <li>Encaminhamento das denúncias aos canais oficiais da ANP e do Procon de cada estado.</li>
               <li>Preços obtidos de fontes públicas, como o levantamento da ANP, e confirmados pela comunidade.</li>
               <li>Banco de dados em nuvem para usuários, veículos, postos, preços e avaliações.</li>
               <li>Catálogo de modelos com o consumo oficial da tabela do Programa Brasileiro de Etiquetagem Veicular
@@ -921,8 +1203,14 @@
           <li>CORMEN, T. H. et al. <em>Algoritmos</em>: teoria e prática. 3. ed. Rio de Janeiro: Elsevier, 2012.</li>
           <li>DIJKSTRA, E. W. A note on two problems in connexion with graphs. <em>Numerische Mathematik</em>, v. 1, p.
             269-271, 1959.</li>
+          <li>LEAFLET. <em>Leaflet</em>: an open-source JavaScript library for mobile-friendly interactive maps.
+            Disponível em: https://leafletjs.com. Acesso em: [data de acesso].</li>
           <li>MOZILLA. <em>MDN Web Docs</em>. Disponível em: https://developer.mozilla.org/pt-BR/. Acesso em: [data de
             acesso].</li>
+          <li>OPENSTREETMAP. <em>OpenStreetMap</em>: dados de mapa abertos (ODbL). Disponível em:
+            https://www.openstreetmap.org. Acesso em: [data de acesso].</li>
+          <li>PROJECT OSRM. <em>Open Source Routing Machine</em>. Disponível em: https://project-osrm.org. Acesso em:
+            [data de acesso].</li>
         </ul>
       </div>
     </section>
@@ -939,26 +1227,28 @@
     <div class="container rodape__grade">
       <div class="rodape__marca">
         <img src="img/logo-posto-inc-ouro.png" alt="Posto Inc.">
-        <p>Abasteça no posto certo, sem sair do caminho.</p>
+        <p>Abasteça no posto certo, sem sair do caminho. Desconfiou do combustível? Denuncie.</p>
       </div>
       <nav aria-label="Aplicativo">
         <b>Aplicativo</b>
-        <a href="#identidade">Identidade visual</a>
         <a href="#funcionalidades">Funcionalidades</a>
         <a href="#alertas">Alertas de adulteração</a>
+        <a href="#integracoes">CarPlay, Waze e Maps</a>
         <a href="#prototipo">Protótipo</a>
       </nav>
       <nav aria-label="Projeto">
         <b>Projeto</b>
         <a href="#introducao">Posto Inc.</a>
+        <a href="#pilares">Missão</a>
         <a href="#objetivos">Objetivos</a>
+        <a href="#comunidade">Comunidade</a>
         <a href="#tecnologias">Tecnologias</a>
         <a href="#referencias">Referências</a>
       </nav>
     </div>
     <div class="container rodape__base">
       <p>© <span class="ano-atual"></span> Posto Inc. · Projeto acadêmico demonstrativo</p>
-      <p>Locais, postos, preços, usuários e avaliações apresentados são fictícios.</p>
+      <p>Mapa © Esri · postos e rotas © colaboradores do OpenStreetMap.</p>
     </div>
   </footer>
 
@@ -974,7 +1264,7 @@
     <button type="button" id="slide-anterior" aria-label="Seção anterior"><svg class="ic">
         <use href="#i-esquerda" />
       </svg></button>
-    <span id="slide-contador">1 / 13</span>
+    <span id="slide-contador">1 / 16</span>
     <button type="button" id="slide-proximo" aria-label="Próxima seção"><svg class="ic">
         <use href="#i-direita" />
       </svg></button>
@@ -983,6 +1273,7 @@
       </svg></button>
   </div>
 
+  <script src="vendor/leaflet/leaflet.js"></script>
   <script src="script.js"></script>
 </body>
 

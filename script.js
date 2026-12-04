@@ -11,6 +11,28 @@
   const SVG_NS = "http://www.w3.org/2000/svg";
   const CHAVE_ARMAZENAMENTO = "postoinc-demo-v3";
 
+  // ---------- Mapa real (OpenStreetMap) ----------
+  const ID_REAL = 1e12;               // postos reais: 1e12 × tipo + id do OpenStreetMap
+  const ehReal = (id) => Number(id) >= ID_REAL;
+  const RAIO_NA_ROTA_KM = 0.15;       // até 150 m da linha da rota: posto no caminho
+  const RAIO_BUSCA_M = 2500;          // postos até 2,5 km da rota entram no "Vale a pena ir?"
+  const FATOR_DESVIO = 1.4;           // as ruas não são retas: desvio estimado = distância × 1,4
+  const CHAVE_POSTOS_REAIS = "postoinc-postos-reais-v1";
+  // Lugares de Maricá (RJ). O primeiro é a partida padrão e o segundo, o destino padrão.
+  const LUGARES = [
+    { nome: "Universidade de Vassouras (Maricá)", lat: -22.91712, lng: -42.81292 },
+    { nome: "Itaipuaçu", lat: -22.94357, lng: -42.96352 },
+    { nome: "Centro de Maricá", lat: -22.91710, lng: -42.81880 },
+    { nome: "Flamengo", lat: -22.90880, lng: -42.80448 },
+    { nome: "Araçatiba", lat: -22.92799, lng: -42.82188 },
+    { nome: "Barra de Maricá", lat: -22.95909, lng: -42.82000 },
+    { nome: "São José do Imbassaí", lat: -22.93030, lng: -42.88438 },
+    { nome: "Inoã", lat: -22.91442, lng: -42.93058 },
+    { nome: "Cordeirinho", lat: -22.95440, lng: -42.74959 },
+    { nome: "Ponta Negra", lat: -22.95350, lng: -42.69530 }
+  ];
+  let velocidadeAtual = VELOCIDADE_MEDIA; // no mapa real vem do tempo estimado pelo serviço de rotas
+
   const pontos = {
     A: { x: 460, y: 80, nome: "Ponto A", rx: 0, ry: -28 },
     B: { x: 90, y: 920, nome: "Ponto B", rx: 0, ry: 44 },
@@ -211,7 +233,7 @@
 
   const fmtDistancia = (km) => km < 1 ? `${Math.max(0, Math.round(km * 100) * 10)} m` : `${fmt1.format(km)} km`;
   function fmtTempo(km) {
-    const min = Math.max(1, Math.round((km / VELOCIDADE_MEDIA) * 60));
+    const min = Math.max(1, Math.round((km / velocidadeAtual) * 60));
     return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
   }
   function fmtRelativo(dias) {
@@ -238,6 +260,10 @@
     for (let i = 1; i <= 5; i++) h += `<svg class="ic ${i <= cheias ? "cheia" : ""}" aria-hidden="true"><use href="#i-estrela"/></svg>`;
     return h + "</span>";
   }
+  // Nota de um posto (postos sem avaliações mostram isso em vez de uma nota)
+  const infoNota = (n) => n.total
+    ? `${estrelas(n.media)} <b>${fmt1.format(n.media)}</b> (${n.total})`
+    : '<span class="sem-nota">Sem avaliações ainda</span>';
 
   // =========================================================
   // Armazenamento local (perfil, carro, favoritos, avaliações...)
@@ -253,7 +279,8 @@
         evitarAlerta: false, foraRota: true,
         notifPreco: true, notifAlerta: true, lembreteAvaliar: true,
         valeAPena: true, // [vale-a-pena]
-        nomePublico: true, localizacao: true
+        nomePublico: true, localizacao: true,
+        mapaReal: true // mapa real (OpenStreetMap); falso = mapa de demonstração
       },
       rotas: [
         { id: "r1", nome: "Casa → Trabalho", origem: "A", destino: "B" },
@@ -311,12 +338,13 @@
       ...a, autor: dados.config.nomePublico ? dados.perfil.nome : "Motorista anônimo", voce: true, nivel: nivelUsuario().nivel,
       totalAutor: totalAvaliacoesUsuario(), dias: diasDesde(a.data), uteis: 0
     }));
-    return [...minhas, ...avaliacoesSemente(p)].sort((a, b) => a.dias - b.dias);
+    return [...minhas, ...(p.real ? [] : avaliacoesSemente(p))].sort((a, b) => a.dias - b.dias);
   }
 
   function notaPosto(p) {
     const minhas = dados.avaliacoes.filter((a) => a.postoId === p.id);
     const total = p.avaliacoes + minhas.length;
+    if (!total) return { media: 0, total: 0 };
     const media = (p.nota * p.avaliacoes + minhas.reduce((s, a) => s + a.nota, 0)) / total;
     return { media: Math.round(media * 10) / 10, total };
   }
@@ -343,6 +371,7 @@
   }
 
   function baseReclamacoes(p) {
+    if (p.real) return { total: 0, resp: 0, resol: 0, volt: 0 };
     return BASE_RECLAMACOES[p.id] || { total: (p.id * 3) % 5, resp: 90 + (p.id % 10), resol: 75 + ((p.id * 7) % 20), volt: 80 + ((p.id * 3) % 18) };
   }
 
@@ -363,6 +392,7 @@
   }
 
   function reclamacoesSemente(p) {
+    if (p.real) return [];
     const b = baseReclamacoes(p);
     const tipos = [9, 2, 14].includes(p.id) ? ["adulteracao"] : p.id === 1 ? ["bomba", "adulteracao"] : p.id === 12 ? ["preco"] : ["atendimento", "preco"];
     const qtd = Math.min(3, b.total);
@@ -437,8 +467,19 @@
     paradaAlvo: null,
     viewBox: null,
     pilha: [],
-    form: {}
+    form: {},
+    // Mapa real: partida, destino, linha da rota e postos próximos
+    real: { origem: { ...LUGARES[0] }, destino: { ...LUGARES[1] }, linha: [], proximos: [], ref: { lat: 0, lng: 0 }, carregando: false, erro: "", pedido: 0, ultimoPan: 0 }
   };
+  const nomeOrigem = () => modoReal() ? estado.real.origem.nome : pontos[estado.origem].nome;
+  const nomeDestino = () => modoReal() ? estado.real.destino.nome : pontos[estado.destino].nome;
+  const mesmoLugar = (a, b) => !!a && !!b && Math.abs(a.lat - b.lat) < 1e-5 && Math.abs(a.lng - b.lng) < 1e-5;
+  const rotaEhAtual = (r) => modoReal()
+    ? !!r.real && mesmoLugar(r.origem, estado.real.origem) && mesmoLugar(r.destino, estado.real.destino)
+    : !r.real && r.origem === estado.origem && r.destino === estado.destino;
+  const novaRota = (nome) => modoReal()
+    ? { id: "r" + Date.now(), nome, real: true, origem: { ...estado.real.origem }, destino: { ...estado.real.destino }, km: estado.totalKm, postosIds: estado.postosRota.map((i) => i.posto.id) }
+    : { id: "r" + Date.now(), nome, origem: estado.origem, destino: estado.destino };
 
   // =========================================================
   // Grafo e menor caminho (algoritmo de Dijkstra)
@@ -591,6 +632,9 @@
   // Rota
   // =========================================================
   function calcularRota() {
+    aplicarModoMapa();
+    if (modoReal()) { calcularRotaReal(); return; }
+    velocidadeAtual = VELOCIDADE_MEDIA;
     const caminho = menorCaminho(estado.origem, estado.destino);
     estado.caminho = caminho;
     estado.rota = [];
@@ -645,6 +689,430 @@
     return { x: b.x, y: b.y, indice: estado.rota.length - 1, angulo: Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI };
   }
 
+
+  // =========================================================
+  // Mapa real: Leaflet + mapa-base da Esri, OSRM (rota) e Overpass/OpenStreetMap (postos)
+  // =========================================================
+  const postosReais = new Map();
+  let mapaL = null;
+  const camadasL = { marcadores: new Map(), urlAtual: "" };
+  let modoMapaAplicado = null;
+
+  const modoReal = () => !!dados.config.mapaReal && !!window.L;
+
+  function criarPostoReal({ id, nome, marca = "", endereco = "", lat, lng, tags = {} }) {
+    const sim = (v, padrao) => (v === undefined || v === null || v === "" ? padrao : v !== "no");
+    return {
+      id, real: true, nome, marca, endereco, lat, lng, tags,
+      variacao: ((id % 37) - 18) / 100,
+      nota: 0, avaliacoes: 0, carregador: null, precoKwh: null,
+      servicos: {
+        conveniencia: tags.shop ? tags.shop !== "no" : id % 3 !== 0,
+        calibrador: sim(tags.compressed_air, id % 4 !== 1),
+        banheiro: sim(tags.toilets, id % 5 !== 2),
+        lavagem: sim(tags.car_wash, id % 2 === 0)
+      }
+    };
+  }
+
+  function postoDoOsm(e) {
+    const t = e.tags || {};
+    const lat = e.lat !== undefined ? e.lat : e.center && e.center.lat;
+    const lng = e.lon !== undefined ? e.lon : e.center && e.center.lon;
+    if (lat === undefined || lng === undefined) return null;
+    const id = ID_REAL * ({ node: 1, way: 2, relation: 3 }[e.type] || 4) + e.id;
+    const marca = t.brand || t.operator || "";
+    const nome = t.name || (marca ? `Posto ${marca}` : "Posto de combustível");
+    const rua = [t["addr:street"], t["addr:housenumber"]].filter(Boolean).join(", ");
+    const endereco = [rua, t["addr:suburb"] || t["addr:city"]].filter(Boolean).join(" · ");
+    return criarPostoReal({
+      id, nome, marca: marca && !nome.includes(marca) ? marca : "", endereco, lat, lng,
+      tags: { shop: t.shop, toilets: t.toilets, compressed_air: t.compressed_air, car_wash: t.car_wash }
+    });
+  }
+
+  function postoPorId(id) {
+    id = Number(id);
+    if (!ehReal(id)) return postos[id];
+    return postosReais.get(id) || criarPostoReal({ id, nome: "Posto de combustível", lat: 0, lng: 0 });
+  }
+  // Postos que o app conhece agora: os da rota real (e arredores) ou os do mapa de demonstração
+  function postosAtivos() {
+    if (!modoReal()) return postos;
+    return [...estado.postosRota, ...estado.real.proximos].map((i) => i.posto);
+  }
+
+  function carregarCachePostos() {
+    try {
+      const salvo = JSON.parse(localStorage.getItem(CHAVE_POSTOS_REAIS) || "[]");
+      if (Array.isArray(salvo)) salvo.forEach((r) => { if (r && ehReal(r.id)) postosReais.set(r.id, criarPostoReal(r)); });
+    } catch (e) { /* armazenamento indisponível */ }
+  }
+  function salvarCachePostos() {
+    // Guarda os postos usados pelo motorista (favoritos, avaliações...) e os 400 mais recentes
+    const usados = new Set([...dados.favoritos, ...dados.avaliacoes.map((a) => a.postoId),
+      ...dados.reclamacoes.map((r) => r.postoId), ...dados.abastecimentos.map((a) => a.postoId)].map(Number));
+    const todos = [...postosReais.values()];
+    const lista = [...todos.filter((p) => usados.has(p.id)), ...todos.filter((p) => !usados.has(p.id)).slice(-400)];
+    try {
+      localStorage.setItem(CHAVE_POSTOS_REAIS, JSON.stringify(lista.map(({ id, nome, marca, endereco, lat, lng, tags }) => ({ id, nome, marca, endereco, lat, lng, tags }))));
+    } catch (e) { /* armazenamento indisponível */ }
+  }
+
+  async function buscarJson(url, opcoes = {}, limiteMs = 20000) {
+    const controle = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controle ? setTimeout(() => controle.abort(), limiteMs) : null;
+    try {
+      const r = await fetch(url, { ...opcoes, signal: controle ? controle.signal : undefined });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return await r.json();
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  // Coordenadas em km num plano local (precisão suficiente para trajetos de algumas dezenas de km)
+  function paraXY(lat, lng) {
+    const ref = estado.real.ref;
+    return { x: (lng - ref.lng) * 111.32 * Math.cos(ref.lat * Math.PI / 180), y: (lat - ref.lat) * 110.574 };
+  }
+
+  function montarLinha(coordenadas) {
+    estado.real.ref = { lat: coordenadas[0][1], lng: coordenadas[0][0] };
+    let km = 0, anterior = null;
+    estado.real.linha = coordenadas.map(([lng, lat]) => {
+      const p = { lat, lng, ...paraXY(lat, lng) };
+      if (anterior) km += Math.hypot(p.x - anterior.x, p.y - anterior.y);
+      p.km = km;
+      anterior = p;
+      return p;
+    });
+  }
+
+  // Ponto da rota mais próximo de um posto: distância até a rota e quilômetro do trajeto
+  function projetarNaLinha(lat, lng) {
+    const p = paraXY(lat, lng), L = estado.real.linha;
+    let melhor = { dist: Infinity, km: 0 };
+    for (let i = 0; i < L.length - 1; i++) {
+      const a = L[i], b = L[i + 1], dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+      const t = len2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+      const d = Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+      if (d < melhor.dist) melhor = { dist: d, km: a.km + t * (b.km - a.km) };
+    }
+    return melhor;
+  }
+
+  function pontoNaRotaReal(km) {
+    const L = estado.real.linha;
+    if (!L.length) return { lat: estado.real.origem.lat, lng: estado.real.origem.lng, indice: 0, angulo: 0 };
+    let i = 0;
+    while (i < L.length - 2 && L[i + 1].km < km) i++;
+    const a = L[i], b = L[Math.min(i + 1, L.length - 1)];
+    const f = b.km > a.km ? Math.max(0, Math.min(1, (km - a.km) / (b.km - a.km))) : 0;
+    return {
+      lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f, indice: i,
+      angulo: Math.atan2(-(b.y - a.y), b.x - a.x) * 180 / Math.PI
+    };
+  }
+
+  const SERVIDORES_OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+  async function buscarPostosOsm() {
+    const L = estado.real.linha, total = L[L.length - 1].km;
+    const passo = Math.max(0.4, total / 70);
+    const amostra = [];
+    let proximo = 0;
+    L.forEach((p, i) => {
+      if (p.km >= proximo || i === L.length - 1) { amostra.push(`${p.lat.toFixed(5)},${p.lng.toFixed(5)}`); proximo = p.km + passo; }
+    });
+    const filtro = `(around:${RAIO_BUSCA_M},${amostra.join(",")})`;
+    const consulta = `[out:json][timeout:25];(node["amenity"="fuel"]${filtro};way["amenity"="fuel"]${filtro};);out center tags;`;
+    let erro;
+    for (const url of SERVIDORES_OVERPASS) {
+      try {
+        const r = await buscarJson(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+          body: "data=" + encodeURIComponent(consulta)
+        }, 30000);
+        return r.elements || [];
+      } catch (e) { erro = e; }
+    }
+    throw erro;
+  }
+
+  function distribuirPostos(elementos) {
+    const aceitos = [];
+    estado.postosRota = [];
+    estado.real.proximos = [];
+    elementos.forEach((e) => {
+      const p = postoDoOsm(e);
+      if (!p) return;
+      const xy = paraXY(p.lat, p.lng);
+      // O mesmo posto às vezes aparece duas vezes no mapa (ponto e contorno)
+      if (aceitos.some((q) => q.id === p.id || Math.hypot(q.x - xy.x, q.y - xy.y) < 0.04)) return;
+      aceitos.push({ id: p.id, ...xy });
+      postosReais.set(p.id, p);
+      const proj = projetarNaLinha(p.lat, p.lng);
+      if (proj.dist <= RAIO_NA_ROTA_KM) estado.postosRota.push({ posto: p, km: proj.km });
+      else if (proj.dist <= RAIO_BUSCA_M / 1000 + 0.3) estado.real.proximos.push({ posto: p, km: proj.km, distKm: proj.dist });
+    });
+    estado.postosRota.sort((a, b) => a.km - b.km);
+    estado.real.proximos.sort((a, b) => a.km - b.km);
+    salvarCachePostos();
+  }
+
+  async function calcularRotaReal() {
+    const r = estado.real;
+    const pedido = ++r.pedido;
+    r.carregando = true;
+    r.erro = "";
+    estado.selecionado = null;
+    estado.paradaAlvo = null;
+    estado.percorridoKm = 0;
+    pararViagem();
+    estado.postosRota = [];
+    r.proximos = [];
+    r.linha = [];
+    estado.totalKm = 0;
+    if (camadasL.postos) camadasL.postos.clearLayers();
+    camadasL.marcadores.clear();
+    desenharRotaReal();
+    ajustarVisaoReal();
+    atualizarTudo(true);
+    try {
+      const o = r.origem, d = r.destino;
+      const resp = await buscarJson(`https://router.project-osrm.org/route/v1/driving/${o.lng},${o.lat};${d.lng},${d.lat}?overview=full&geometries=geojson`, {}, 15000);
+      if (pedido !== r.pedido) return;
+      if (resp.code !== "Ok" || !resp.routes || !resp.routes.length) throw new Error("sem rota");
+      const rota = resp.routes[0];
+      montarLinha(rota.geometry.coordinates);
+      estado.totalKm = r.linha[r.linha.length - 1].km;
+      velocidadeAtual = rota.duration > 0 ? (rota.distance / 1000) / (rota.duration / 3600) : VELOCIDADE_MEDIA;
+      desenharRotaReal();
+      ajustarVisaoReal();
+      atualizarTudo(true);
+      const elementos = await buscarPostosOsm();
+      if (pedido !== r.pedido) return;
+      distribuirPostos(elementos);
+    } catch (e) {
+      if (pedido !== r.pedido) return;
+      r.erro = r.linha.length ? "postos" : "rota";
+    } finally {
+      if (pedido === r.pedido) {
+        r.carregando = false;
+        atualizarTudo(true);
+        atualizarVistaAtiva();
+      }
+    }
+  }
+
+  // Mapa-base da Esri (não exige chave). No tema escuro, os nomes das ruas vêm numa camada separada.
+  const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
+  const ATRIBUICAO_ESRI = 'Mapa © <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> e fontes · Postos e rotas © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+  const temaMapa = () => app.classList.contains("tema-escuro") ? "escuro" : "claro";
+  function aplicarTilesReal() {
+    if (!mapaL) return;
+    const tema = temaMapa();
+    if (camadasL.urlAtual === tema) return;
+    camadasL.urlAtual = tema;
+    (camadasL.base || []).forEach((c) => mapaL.removeLayer(c));
+    const camada = (servico, maxNativo) => L.tileLayer(`${ESRI}${servico}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 19, maxNativeZoom: maxNativo, attribution: ATRIBUICAO_ESRI });
+    camadasL.base = tema === "escuro"
+      ? [camada("Canvas/World_Dark_Gray_Base", 16), camada("Canvas/World_Dark_Gray_Reference", 16)]
+      : [camada("World_Street_Map", 19)];
+    camadasL.base.forEach((c) => c.addTo(mapaL).bringToBack());
+    if (camadasL.base[1]) camadasL.base[1].bringToFront();
+  }
+
+  function iniciarMapaReal() {
+    if (mapaL || !window.L) return;
+    mapaL = L.map($("#mapa-real"), { zoomControl: false, attributionControl: true, zoomSnap: 0.25 });
+    mapaL.attributionControl.setPrefix(false);
+    aplicarTilesReal();
+    const linha = (cor, peso) => L.polyline([], { color: cor, weight: peso, opacity: 1, interactive: false, lineJoin: "round", lineCap: "round" }).addTo(mapaL);
+    camadasL.rotaBorda = linha("#0d0d0d", 10);
+    camadasL.rota = linha("#c9a227", 6);
+    camadasL.percorrida = linha("#8d9399", 6);
+    camadasL.postos = L.layerGroup().addTo(mapaL);
+    const ponto = (classe) => L.marker([0, 0], { icon: L.divIcon({ className: `lm-ponto ${classe}`, iconSize: [22, 22] }), interactive: false, keyboard: false });
+    camadasL.origem = ponto("lm-ponto--origem");
+    camadasL.destino = ponto("lm-ponto--destino");
+    camadasL.carro = L.marker([0, 0], {
+      icon: L.divIcon({ className: "lm-carro", iconSize: [36, 36], html: '<svg viewBox="-18 -18 36 36" aria-hidden="true"><circle r="15"/><path d="M-7 -7 L9 0 L-7 7 L-3 0 Z"/></svg>' }),
+      interactive: false, keyboard: false, zIndexOffset: 1000
+    });
+    mapaL.setView([LUGARES[0].lat, LUGARES[0].lng], 13);
+  }
+
+  function desenharRotaReal() {
+    if (!mapaL) return;
+    const pts = estado.real.linha.map((p) => [p.lat, p.lng]);
+    const o = estado.real.origem, d = estado.real.destino;
+    camadasL.rotaBorda.setLatLngs(pts);
+    camadasL.rota.setLatLngs(pts);
+    camadasL.percorrida.setLatLngs([]);
+    camadasL.origem.setLatLng(pts[0] || [o.lat, o.lng]).addTo(mapaL);
+    camadasL.destino.setLatLng(pts[pts.length - 1] || [d.lat, d.lng]).addTo(mapaL);
+    camadasL.carro.setLatLng(pts[0] || [o.lat, o.lng]).addTo(mapaL);
+  }
+
+  function ajustarVisaoReal() {
+    if (!mapaL) return;
+    mapaL.invalidateSize({ pan: false });
+    const pts = estado.real.linha.length
+      ? estado.real.linha.map((p) => [p.lat, p.lng])
+      : [[estado.real.origem.lat, estado.real.origem.lng], [estado.real.destino.lat, estado.real.destino.lng]];
+    mapaL.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [24, 96], paddingBottomRight: [24, 24], maxZoom: 16, animate: !reduzirMovimento() });
+  }
+
+  let temporizadorMapa = null;
+  function redimensionarMapaReal() {
+    if (!mapaL) return;
+    clearTimeout(temporizadorMapa);
+    // espera a transição de altura do painel de postos terminar
+    temporizadorMapa = setTimeout(() => mapaL.invalidateSize({ pan: false }), 380);
+  }
+
+  function aplicarModoMapa() {
+    const real = modoReal();
+    svg.style.display = real ? "none" : "";
+    $("#mapa-real").hidden = !real;
+    if (real) iniciarMapaReal(); // depois de mostrar a caixa, para o Leaflet medir o tamanho certo
+    modoMapaAplicado = real;
+    if (real && mapaL) setTimeout(() => mapaL.invalidateSize({ pan: false }), 0);
+  }
+
+  function atualizarMapaReal(a) {
+    if (!mapaL) return;
+    const naRota = new Map(a.lista.map((d) => [d.posto.id, d]));
+    const visiveis = new Map();
+    estado.postosRota.forEach((i) => visiveis.set(i.posto.id, i.posto));
+    if (dados.config.foraRota) estado.real.proximos.forEach((i) => visiveis.set(i.posto.id, i.posto));
+    camadasL.marcadores.forEach((m, id) => {
+      if (!visiveis.has(id)) { camadasL.postos.removeLayer(m.marcador); camadasL.marcadores.delete(id); }
+    });
+    visiveis.forEach((p, id) => {
+      const d = naRota.get(id);
+      const nivel = nivelAlerta(p);
+      const classes = ["lm-posto"];
+      if (!d) classes.push("lm-posto--fora");
+      else {
+        if (d.passou) classes.push("lm-posto--passou");
+        if (a.maisBarato && d.posto.id === a.maisBarato.posto.id) classes.push("lm-posto--barato");
+        if (d.favorito) classes.push("lm-posto--fav");
+        if (nivel) classes.push(`lm-posto--${nivel}`);
+      }
+      if (estado.selecionado === id) classes.push("lm-posto--selecionado");
+      const assinatura = classes.join(" ") + "|" + (d ? d.ordem : "");
+      const titulo = d
+        ? `${p.nome} — ${fmtMoeda.format(d.preco)}/${unidade()} · ${d.passou ? "já ultrapassado" : fmtDistancia(d.restante) + " de você"}${nivel === "atencao" ? " · denúncia em apuração" : ""}`
+        : `${p.nome} — fora da rota`;
+      let m = camadasL.marcadores.get(id);
+      if (!m) {
+        const marcador = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: "lm-posto", iconSize: [16, 16] }), keyboard: true });
+        marcador.on("click", () => abrirPainel(painelPosto(id)));
+        marcador.addTo(camadasL.postos);
+        m = { marcador, assinatura: "", titulo: "" };
+        camadasL.marcadores.set(id, m);
+      }
+      if (m.assinatura !== assinatura) {
+        const tam = d ? 34 : 16;
+        m.marcador.setIcon(L.divIcon({
+          className: classes.join(" "), iconSize: [tam, tam],
+          html: `<span class="lm-posto__corpo">${d ? d.ordem : ""}</span><i class="lm-posto__fav"></i><i class="lm-posto__alerta"></i>`
+        }));
+        m.marcador.setZIndexOffset(estado.selecionado === id ? 900 : d ? (d.passou ? 100 : 500) : 0);
+        m.assinatura = assinatura;
+        m.titulo = "";
+      }
+      if (m.titulo !== titulo) {
+        const el = m.marcador.getElement();
+        if (el) { el.setAttribute("title", titulo); el.setAttribute("aria-label", titulo); el.setAttribute("role", "button"); }
+        m.titulo = titulo;
+      }
+    });
+
+    // Carro e trecho já percorrido
+    const pos = pontoNaRotaReal(estado.percorridoKm);
+    camadasL.carro.setLatLng([pos.lat, pos.lng]);
+    const iconeCarro = camadasL.carro.getElement();
+    const seta = iconeCarro && iconeCarro.querySelector("path");
+    if (seta) seta.setAttribute("transform", `rotate(${pos.angulo.toFixed(1)})`);
+    if (estado.percorridoKm > 0) {
+      const pts = estado.real.linha.slice(0, pos.indice + 1).map((p) => [p.lat, p.lng]);
+      pts.push([pos.lat, pos.lng]);
+      camadasL.percorrida.setLatLngs(pts);
+    } else camadasL.percorrida.setLatLngs([]);
+
+    // Durante a viagem, o mapa acompanha o carro
+    if (estado.emViagem) {
+      const agora = performance.now();
+      if (agora - estado.real.ultimoPan > 600 && !mapaL.getBounds().pad(-0.2).contains([pos.lat, pos.lng])) {
+        estado.real.ultimoPan = agora;
+        mapaL.panTo([pos.lat, pos.lng], { animate: !reduzirMovimento() });
+      }
+    }
+  }
+
+  // "Vale a pena ir?" no mapa real: desvio estimado pela distância do posto até a rota
+  function custosReaisReal() {
+    if (!estado.real.linha.length) return [];
+    const consumo = consumoMedio();
+    const qtd = estado.litros;
+    const itens = [...estado.postosRota.map((i) => ({ ...i, naRota: true })), ...estado.real.proximos.map((i) => ({ ...i, naRota: false }))];
+    return itens.map((i) => {
+      const preco = precoDe(i.posto, estado.combustivel);
+      if (preco === null) return null;
+      let restante = null, desvioKm = 0;
+      if (i.naRota) {
+        restante = i.km - estado.percorridoKm;
+        if (restante < -0.001) return null; // posto já ultrapassado
+      } else {
+        if (i.km < estado.percorridoKm - 0.3) return null; // ficou para trás
+        desvioKm = 2 * i.distKm * FATOR_DESVIO;
+      }
+      const abastecimento = qtd * preco;
+      const custoDesvio = (desvioKm / consumo) * preco;
+      return { posto: i.posto, preco, naRota: i.naRota, restante, desvioKm, abastecimento, custoDesvio, total: abastecimento + custoDesvio, alerta: nivelAlerta(i.posto) };
+    }).filter(Boolean).sort((x, y) => x.total - y.total);
+  }
+
+  // Busca de endereços (Nominatim / OpenStreetMap) no painel "Planejar trajeto"
+  let temporizadorBusca = null, ultimaBuscaLugar = 0;
+  function ligarBuscaLugar(input) {
+    const chave = input.dataset.lugar;
+    const caixa = $(`#lugares-${chave}`);
+    input.addEventListener("focus", () => {
+      estado.form.campoLugar = chave;
+      const dica = $("#pl-dica-lugar");
+      if (dica) dica.textContent = `Toque para usar como ${chave === "origemReal" ? "partida" : "destino"}.`;
+    });
+    input.addEventListener("input", () => {
+      clearTimeout(temporizadorBusca);
+      const termo = input.value.trim();
+      if (termo.length < 3) { caixa.innerHTML = ""; return; }
+      caixa.innerHTML = '<div class="lugares__info">Buscando…</div>';
+      // o serviço pede no máximo uma busca por segundo
+      const espera = Math.max(700, 1100 - (Date.now() - ultimaBuscaLugar));
+      temporizadorBusca = setTimeout(async () => {
+        ultimaBuscaLugar = Date.now();
+        try {
+          const c = estado.real.origem;
+          const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=br&accept-language=pt-BR"
+            + `&viewbox=${c.lng - 1},${c.lat + 1},${c.lng + 1},${c.lat - 1}&q=${encodeURIComponent(termo)}`;
+          const res = await buscarJson(url, {}, 12000);
+          if (!document.contains(input) || input.value.trim() !== termo) return;
+          estado.form.resultados = res.map((x) => ({ nome: x.name || x.display_name.split(",")[0], detalhe: x.display_name, lat: Number(x.lat), lng: Number(x.lon) }));
+          caixa.innerHTML = estado.form.resultados.length
+            ? estado.form.resultados.map((x, i) => `<button type="button" class="lugar" data-acao="escolher-resultado" data-id="${i}" data-valor="${chave}">${ic("pino")}<span><b>${esc(x.nome)}</b><small>${esc(x.detalhe)}</small></span></button>`).join("")
+            : '<div class="lugares__info">Nenhum lugar encontrado.</div>';
+        } catch (e) {
+          if (document.contains(input)) caixa.innerHTML = '<div class="lugares__info">Não foi possível buscar agora. Verifique a conexão.</div>';
+        }
+      }, espera);
+    });
+  }
+
   // =========================================================
   // Dados derivados
   // =========================================================
@@ -674,7 +1142,7 @@
     // A recomendação de "mais barato" ignora postos com alerta grave de adulteração
     const maisBarato = porPreco.find((d) => d.alerta !== "grave");
     const graves = aFrente.filter((d) => d.alerta === "grave");
-    const melhor = [...aFrente].sort((a, b) => b.nota.media - a.nota.media || a.restante - b.restante)[0];
+    const melhor = aFrente.filter((d) => d.nota.total > 0).sort((a, b) => b.nota.media - a.nota.media || a.restante - b.restante)[0];
     const maisCaro = [...aFrente].sort((a, b) => b.preco - a.preco)[0];
     const carregador = aFrente.filter((d) => d.posto.carregador).sort((a, b) => a.restante - b.restante)[0];
     return { lista, aFrente, maisBarato, maisBaratoGeral, graves, melhor, maisCaro, carregador };
@@ -707,6 +1175,7 @@
   }
 
   function atualizarMapa(a) {
+    if (modoReal()) { atualizarMapaReal(a); return; }
     const naRota = new Map(a.lista.map((d) => [d.posto.id, d]));
     postos.forEach((p) => {
       const m = marcadoresPostos[p.id];
@@ -745,22 +1214,24 @@
     const banner = $("#nav-banner");
     const busca = $("#busca");
     const comb = combustiveis[estado.combustivel];
-    $("#busca-titulo").textContent = `${pontos[estado.origem].nome} → ${pontos[estado.destino].nome}`;
-    $("#busca-sub").textContent = `${comb.nome} · ${fmtDistancia(estado.totalKm)} · ${fmtTempo(estado.totalKm)}`;
+    $("#busca-titulo").textContent = `${nomeOrigem()} → ${nomeDestino()}`;
+    $("#busca-sub").textContent = modoReal() && !estado.totalKm
+      ? `${comb.nome} · ${estado.real.erro ? "rota indisponível" : "calculando a rota…"}`
+      : `${comb.nome} · ${fmtDistancia(estado.totalKm)} · ${fmtTempo(estado.totalKm)}`;
 
     const emCurso = estado.percorridoKm > 0;
     banner.hidden = !emCurso;
     busca.style.visibility = emCurso ? "hidden" : "";
     if (!emCurso) return;
     const restante = Math.max(0, estado.totalKm - estado.percorridoKm);
-    const destino = pontos[estado.destino].nome;
+    const destino = esc(nomeDestino());
     const conteudo = $("#nav-banner-conteudo");
     // Aviso recolhido: mostra só a distância, num botão pequeno que não cobre o mapa
     banner.classList.toggle("nav-banner--compacto", !!estado.bannerCompacto);
     if (restante <= 0.001) {
       conteudo.innerHTML = estado.bannerCompacto
         ? `${ic("bandeira")}<b>Chegou</b>`
-        : `${ic("bandeira")}<div><b>Você chegou ao ${destino}</b><small>Trajeto de ${fmtDistancia(estado.totalKm)} concluído</small></div>`;
+        : `${ic("bandeira")}<div><b>Você chegou ao destino</b><small>${destino} · trajeto de ${fmtDistancia(estado.totalKm)} concluído</small></div>`;
       return;
     }
     const alvo = estado.paradaAlvo !== null ? a.aFrente.find((d) => d.posto.id === estado.paradaAlvo) : a.aFrente[0];
@@ -769,8 +1240,8 @@
       return;
     }
     conteudo.innerHTML = alvo
-      ? `${ic("navegar")}<div><b>${fmtDistancia(alvo.restante)} até ${esc(alvo.posto.nome)}</b><small>${estado.paradaAlvo !== null ? "Parada escolhida" : "Próximo posto"} · faltam ${fmtDistancia(restante)} até o ${destino} (${fmtTempo(restante)})</small></div>`
-      : `${ic("navegar")}<div><b>${fmtDistancia(restante)} até o ${destino}</b><small>Não há mais postos no caminho · ${fmtTempo(restante)}</small></div>`;
+      ? `${ic("navegar")}<div><b>${fmtDistancia(alvo.restante)} até ${esc(alvo.posto.nome)}</b><small>${estado.paradaAlvo !== null ? "Parada escolhida" : "Próximo posto"} · faltam ${fmtDistancia(restante)} até ${destino} (${fmtTempo(restante)})</small></div>`
+      : `${ic("navegar")}<div><b>${fmtDistancia(restante)} até ${destino}</b><small>Não há mais postos no caminho · ${fmtTempo(restante)}</small></div>`;
   }
 
   // =========================================================
@@ -785,6 +1256,7 @@
     // O mapa ocupa o espaço que o painel deixa livre
     const altura = modo === "minimizada" ? ALTURA_FOLHA_MINIMIZADA : ALTURA_FOLHA_NORMAL;
     $('.vista[data-vista="inicio"]').style.setProperty("--folha-altura", `${altura}px`);
+    redimensionarMapaReal();
     $("#folha-alca").setAttribute("aria-expanded", String(modo === "expandida"));
     $("#folha-alca").setAttribute("aria-label", modo === "minimizada" ? "Subir o painel de postos" : "Abaixar o painel de postos");
   }
@@ -848,7 +1320,20 @@
   }
 
   function atualizarFolha(a) {
-    const rotaSalva = dados.rotas.some((r) => r.origem === estado.origem && r.destino === estado.destino);
+    // Mapa real: enquanto a rota é calculada (ou se não for possível calcular)
+    if (modoReal() && ((estado.real.carregando && !estado.real.linha.length) || estado.real.erro === "rota")) {
+      const erro = estado.real.erro === "rota";
+      $("#folha-cabecalho").innerHTML = `<div><h4>${erro ? "Não foi possível traçar a rota" : "Calculando a rota…"}</h4><p>${erro ? "Verifique a conexão com a internet e tente de novo." : `${esc(nomeOrigem())} → ${esc(nomeDestino())}`}</p></div>`;
+      $("#faixa-alerta").innerHTML = "";
+      $("#destaques").innerHTML = erro
+        ? `<div class="estado-rota" style="grid-column:1/-1"><button type="button" class="a-botao" data-acao="tentar-rota">${ic("reiniciar")} Tentar de novo</button><button type="button" class="a-botao a-botao--claro" data-acao="usar-demonstracao">${ic("rota")} Usar o mapa de demonstração</button></div>`
+        : '<div class="carregando-app" style="grid-column:1/-1"><span></span>Buscando o melhor caminho</div>';
+      const vale = $("#vale-a-pena");
+      if (vale) vale.innerHTML = "";
+      return;
+    }
+    const buscando = modoReal() && estado.real.carregando;
+    const rotaSalva = dados.rotas.some(rotaEhAtual);
     let custo = "";
     if (a.maisBarato) {
       const qtd = estado.totalKm / consumoMedio();
@@ -857,7 +1342,7 @@
     const economia = a.maisBarato && a.maisCaro ? (a.maisCaro.preco - a.maisBarato.preco) * estado.litros : 0;
     $("#folha-cabecalho").innerHTML = `
       <div>
-        <h4>${a.lista.length} ${a.lista.length === 1 ? "posto" : "postos"} no seu caminho</h4>
+        <h4>${buscando ? "Procurando postos no caminho…" : `${a.lista.length} ${a.lista.length === 1 ? "posto" : "postos"} no seu caminho`}</h4>
         <p>${fmtDistancia(estado.totalKm)} · ${fmtTempo(estado.totalKm)}${custo}</p>
         ${economia > 0 ? `<p>Economia de <b>${fmtMoeda.format(economia)}</b> abastecendo ${estado.litros} ${unidade()} no mais barato</p>` : ""}
       </div>
@@ -872,19 +1357,24 @@
         </button>`
       : "";
 
-    const card = (classe, rotulo, icone, d, valor, info) => d
+    const card = (classe, rotulo, icone, d, valor, info, vazio = "Nenhum à frente") => d
       ? `<button type="button" class="destaque destaque--${classe}" data-acao="abrir-posto" data-id="${d.posto.id}"><small>${ic(icone)}${rotulo}</small><b>${valor}</b><span>${esc(d.posto.nome)}</span><span>${info}</span></button>`
-      : `<div class="destaque destaque--${classe}"><small>${ic(icone)}${rotulo}</small><b>—</b><span>Nenhum à frente</span></div>`;
-    $("#destaques").innerHTML = !a.aFrente.length
+      : `<div class="destaque destaque--${classe}"><small>${ic(icone)}${rotulo}</small><b>—</b><span>${vazio}</span></div>`;
+    $("#destaques").innerHTML = buscando
+      ? '<div class="carregando-app" style="grid-column:1/-1"><span></span>Procurando postos ao longo do trajeto</div>'
+      : modoReal() && estado.real.erro === "postos"
+        ? `<div class="estado-rota" style="grid-column:1/-1"><p>Não foi possível carregar os postos agora.</p><button type="button" class="a-botao" data-acao="tentar-rota">${ic("reiniciar")} Tentar de novo</button></div>`
+        : !a.aFrente.length
       ? `<p class="vazio-app" style="grid-column:1/-1">${a.lista.length ? "Todos os postos do trajeto já foram ultrapassados." : "Nenhum posto encontrado para este combustível no trajeto."}</p>`
       : card("verde", "Mais barato", "dinheiro", a.maisBarato, a.maisBarato && fmtMoeda.format(a.maisBarato.preco),
         a.maisBarato && (a.maisBaratoGeral && a.maisBaratoGeral.alerta === "grave" ? "sem alerta de adulteração" : `a ${fmtDistancia(a.maisBarato.restante)}`)) +
-      card("ouro", "Mais bem avaliado", "estrela", a.melhor, a.melhor && fmt1.format(a.melhor.nota.media), a.melhor && `a ${fmtDistancia(a.melhor.restante)}`) +
+      card("ouro", "Mais bem avaliado", "estrela", a.melhor, a.melhor && fmt1.format(a.melhor.nota.media), a.melhor && `a ${fmtDistancia(a.melhor.restante)}`, "Sem avaliações ainda") +
       card("azul", "Carregador", "raio", a.carregador, a.carregador && `${a.carregador.posto.carregador} kW`, a.carregador && `a ${fmtDistancia(a.carregador.restante)}`);
     renderValeAPenaFolha(); // [vale-a-pena]
   }
 
   function atualizarLista(a) {
+    if (modoReal() && estado.real.carregando) { listaPostos.innerHTML = ""; return; }
     let lista = filtroEletrico.checked ? a.lista.filter((d) => d.posto.carregador) : [...a.lista];
     if ($("#filtro-alerta").checked) lista = lista.filter((d) => d.alerta !== "grave");
     const frente = (x, y) => x.passou - y.passou;
@@ -907,7 +1397,7 @@
       if (d.passou) selos.push('<span class="selo-app">Ultrapassado</span>');
       else {
         if (barato) selos.push('<span class="selo-app selo-app--verde">Mais barato</span>');
-        if (a.melhor && d.nota.media === a.melhor.nota.media) selos.push(`<span class="selo-app selo-app--ouro">${ic("estrela")}Mais bem avaliado</span>`);
+        if (a.melhor && d.nota.total && d.nota.media === a.melhor.nota.media) selos.push(`<span class="selo-app selo-app--ouro">${ic("estrela")}Mais bem avaliado</span>`);
         if (precos.length > 1 && d.preco === precoMax) selos.push('<span class="selo-app selo-app--vermelho">Mais caro</span>');
       }
       if (d.posto.carregador) selos.push(`<span class="selo-app selo-app--azul">${ic("raio")}${d.posto.carregador} kW</span>`);
@@ -916,7 +1406,7 @@
         <span class="item-posto__num">${d.ordem}</span>
         <div>
           <div class="item-posto__nome">${esc(d.posto.nome)}${d.favorito ? ic("coracao") : ""}</div>
-          <div class="item-posto__info">${estrelas(d.nota.media)} <b>${fmt1.format(d.nota.media)}</b> (${d.nota.total})</div>
+          <div class="item-posto__info">${infoNota(d.nota)}</div>
           <div class="item-posto__info">${d.passou ? `Ficou ${fmtDistancia(-d.restante)} para trás` : `<b>${fmtDistancia(d.restante)}</b> de você · ${fmtTempo(d.restante)}`} · ${d.doAnterior === null ? "primeiro da rota" : `${fmtDistancia(d.doAnterior)} do anterior`}</div>
           <div class="item-posto__selos">${selos.join("")}</div>
         </div>
@@ -941,7 +1431,9 @@
     if (!estado.emViagem) return;
     const dt = estado.ultimoQuadro ? Math.min(0.1, (t - estado.ultimoQuadro) / 1000) : 0;
     estado.ultimoQuadro = t;
-    estado.percorridoKm = Math.min(estado.totalKm, estado.percorridoKm + dt * KM_POR_SEGUNDO_ANIMACAO);
+    // No mapa real a viagem dura no máximo cerca de 45 segundos
+    const velocidade = modoReal() ? Math.max(KM_POR_SEGUNDO_ANIMACAO, estado.totalKm / 45) : KM_POR_SEGUNDO_ANIMACAO;
+    estado.percorridoKm = Math.min(estado.totalKm, estado.percorridoKm + dt * velocidade);
 
     if (estado.paradaAlvo !== null) {
       const alvo = estado.postosRota.find((d) => d.posto.id === estado.paradaAlvo);
@@ -951,7 +1443,7 @@
         estado.paradaAlvo = null;
         pararViagem();
         atualizarTudo(true);
-        mostrarToast(`Você chegou ao ${postos[id].nome}. Conte para a comunidade como foi!`);
+        mostrarToast(`Você chegou ao ${postoPorId(id).nome}. Conte para a comunidade como foi!`);
         if (dados.config.lembreteAvaliar) setTimeout(() => abrirPainel(painelAvaliar(id)), 900);
         return;
       }
@@ -962,6 +1454,7 @@
   }
 
   function iniciarViagem() {
+    if (modoReal() && !estado.real.linha.length) return;
     if (estado.percorridoKm >= estado.totalKm) estado.percorridoKm = 0;
     estado.emViagem = true;
     estado.ultimoQuadro = 0;
@@ -988,6 +1481,7 @@
       b.classList.toggle("ativa", b.dataset.ir === nome);
       if (b.dataset.ir === nome) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
+    if (nome === "inicio") redimensionarMapaReal();
     if (nome === "favoritos") renderFavoritos();
     if (nome === "alertas") renderAlertas();
     if (nome === "atividade") renderAtividade();
@@ -1044,34 +1538,63 @@
   // Painel: planejar rota
   // =========================================================
   function painelPlanejar() {
-    estado.form = { origem: estado.origem, destino: estado.destino, combustivel: estado.combustivel, litros: estado.litros };
+    estado.form = {
+      modo: modoReal() ? "real" : "demo",
+      origem: estado.origem, destino: estado.destino,
+      origemReal: { ...estado.real.origem }, destinoReal: { ...estado.real.destino },
+      campoLugar: "destinoReal", resultados: [],
+      combustivel: estado.combustivel, litros: estado.litros
+    };
     return {
       titulo: "Planejar trajeto",
       render() {
         const f = estado.form;
+        const real = f.modo === "real";
         const opcoes = (sel) => Object.entries(pontos).filter(([, p]) => p.nome)
           .map(([k, p]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${p.nome}</option>`).join("");
         const tipo = tiposCarro[dados.carro.tipo];
-        const rotas = dados.rotas.length
-          ? `<div class="segmentado" style="margin-bottom:18px">${dados.rotas.map((r) => `<button type="button" data-acao="carregar-rota" data-id="${r.id}">${ic("marcador")} ${esc(r.nome)}</button>`).join("")}</div>`
+        const rotasModo = dados.rotas.filter((r) => !!r.real === real);
+        const rotas = rotasModo.length
+          ? `<div class="a-secao" style="margin-top:4px">Rotas frequentes</div><div class="segmentado" style="margin-bottom:18px">${rotasModo.map((r) => `<button type="button" data-acao="carregar-rota" data-id="${r.id}">${ic("marcador")} ${esc(r.nome)}</button>`).join("")}</div>`
           : "";
         let dicaFlex = "";
         if (dados.carro.tipo === "flex") {
-          const caminhoTmp = menorCaminho(f.origem, f.destino);
-          const ids = postosNoCaminho(caminhoTmp);
-          if (ids.length) {
-            const media = (t) => ids.reduce((s, id) => s + precoDe(postos[id], t), 0) / ids.length;
+          let lista = [];
+          if (real) {
+            if (mesmoLugar(f.origemReal, estado.real.origem) && mesmoLugar(f.destinoReal, estado.real.destino)) lista = estado.postosRota.map((i) => i.posto);
+          } else lista = postosNoCaminho(menorCaminho(f.origem, f.destino)).map(postoPorId);
+          if (lista.length) {
+            const media = (t) => lista.reduce((s, p) => s + precoDe(p, t), 0) / lista.length;
             const razao = media("etanol") / media("comum");
             dicaFlex = `<div class="dica">${ic("info")}<span>Nesta rota, o etanol custa em média <b>${Math.round(razao * 100)}%</b> do preço da gasolina comum. ${razao <= 0.7 ? "Para o seu carro flex, <b>o etanol compensa</b>." : "Para o seu carro flex, <b>a gasolina compensa</b> (o etanol vale a pena até cerca de 70%)."}</span></div>`;
           }
         }
+        const campoLugar = (chave, rotulo) => `<div class="a-campo campo-lugar"><label for="pl-${chave}">${rotulo}</label>
+            <input id="pl-${chave}" data-lugar="${chave}" type="search" autocomplete="off" placeholder="Digite um endereço ou lugar" value="${esc(f[chave].nome)}">
+            <div class="lugares" id="lugares-${chave}"></div></div>`;
+        const campos = real ? `
+            ${campoLugar("origemReal", "Partida")}
+            <button type="button" class="a-botao a-botao--claro" data-acao="minha-localizacao" style="width:100%;margin:-4px 0 8px">${ic("navegar")} Usar minha localização</button>
+            <button type="button" class="a-botao a-botao--claro" data-acao="inverter-rota" style="width:100%;margin:0 0 10px">${ic("inverter")} Inverter partida e destino</button>
+            ${campoLugar("destinoReal", "Destino")}
+            <div class="a-campo"><span>Lugares da região</span>
+              <div class="marcadores">${LUGARES.map((l, i) => `<button type="button" data-acao="escolher-lugar" data-id="${i}">${ic("pino")}${esc(l.nome)}</button>`).join("")}</div>
+              <small class="a-texto-suave" id="pl-dica-lugar">Toque para usar como ${f.campoLugar === "origemReal" ? "partida" : "destino"}.</small>
+            </div>` : `
+            <div class="a-campo"><label for="pl-origem">Partida</label><select id="pl-origem" data-campo="origem">${opcoes(f.origem)}</select></div>
+            <button type="button" class="a-botao a-botao--claro" data-acao="minha-localizacao-demo" style="width:100%;margin:-4px 0 8px">${ic("navegar")} Usar minha localização</button>
+            <button type="button" class="a-botao a-botao--claro" data-acao="inverter-rota" style="width:100%;margin:0 0 10px">${ic("inverter")} Inverter partida e destino</button>
+            <div class="a-campo"><label for="pl-destino">Destino</label><select id="pl-destino" data-campo="destino">${opcoes(f.destino)}</select></div>`;
         return {
           html: `
-            ${dados.rotas.length ? '<div class="a-secao" style="margin-top:4px">Rotas frequentes</div>' : ""}
+            <div class="a-campo"><span>Mapa</span>
+              <div class="segmentado">
+                <button type="button" class="${real ? "ativo" : ""}" data-acao="form-modo-mapa" data-valor="real" ${window.L ? "" : "disabled"}>${ic("globo")} Mapa real</button>
+                <button type="button" class="${real ? "" : "ativo"}" data-acao="form-modo-mapa" data-valor="demo">${ic("rota")} Demonstração</button>
+              </div>
+            </div>
             ${rotas}
-            <div class="a-campo"><label for="pl-origem">Partida</label><select id="pl-origem" data-campo="origem">${opcoes(f.origem)}</select></div>
-            <button type="button" class="a-botao a-botao--claro" data-acao="inverter-rota" style="width:100%;margin:-4px 0 10px">${ic("inverter")} Inverter partida e destino</button>
-            <div class="a-campo"><label for="pl-destino">Destino</label><select id="pl-destino" data-campo="destino">${opcoes(f.destino)}</select></div>
+            ${campos}
             <div class="a-campo"><span>Combustível · ${esc(dados.carro.modelo)} (${tipo.nome})</span>
               <div class="segmentado">${tipo.combustiveis.map((c) => `<button type="button" class="${c === f.combustivel ? "ativo" : ""}" data-acao="form-combustivel" data-valor="${c}">${combustiveis[c].nome}</button>`).join("")}</div>
             </div>
@@ -1091,6 +1614,7 @@
           }
           atualizarPainelAtual();
         }));
+        $$("input[data-lugar]", raiz).forEach(ligarBuscaLugar);
         const r = $("#pl-litros", raiz);
         r.addEventListener("input", () => { estado.form.litros = Number(r.value); $("#pl-litros-valor").textContent = r.value; });
       }
@@ -1113,7 +1637,7 @@
   // Painel: detalhe do posto
   // =========================================================
   function painelPosto(id) {
-    const p = postos[id];
+    const p = postoPorId(id);
     estado.selecionado = id;
     atualizarTudo(true);
     return {
@@ -1136,12 +1660,13 @@
               <span class="posto-capa__logo">${ic("bomba")}</span>
               <div>
                 <h4>${esc(p.nome)}</h4>
+                ${p.real && (p.endereco || p.marca) ? `<small class="posto-capa__endereco">${esc(p.endereco || p.marca)}</small>` : ""}
                 <p>${naRota ? (naRota.passou ? "No trajeto · já ultrapassado" : `No seu trajeto · a ${fmtDistancia(naRota.restante)} (${fmtTempo(naRota.restante)})`) : "Fora do trajeto atual"}</p>
               </div>
             </div>
             ${cartaoAlerta(p)}
             <div class="metricas">
-              <div><b>${fmt1.format(nota.media)} ${ic("estrela")}</b><small>${nota.total} avaliações</small></div>
+              <div><b>${nota.total ? `${fmt1.format(nota.media)} ${ic("estrela")}` : "—"}</b><small>${nota.total ? `${nota.total} avaliações` : "sem avaliações"}</small></div>
               <div><b>${naRota ? fmtDistancia(Math.max(0, naRota.restante)) : "—"}</b><small>de você</small></div>
               <div><b>${p.carregador ? `${p.carregador} kW` : "Não"}</b><small>carregador</small></div>
             </div>
@@ -1173,11 +1698,11 @@
               </div>`;
             })()}
 
-            <div class="a-secao">O que a comunidade diz</div>
-            <div class="marcadores-resumo">${topMarcadores.map(([m, n]) => `<span class="selo-app ${MARCADORES_NEGATIVOS.includes(m) ? "selo-app--vermelho" : "selo-app--verde"}">${esc(m)} · ${n}</span>`).join("")}</div>
+            ${topMarcadores.length ? `<div class="a-secao">O que a comunidade diz</div>
+            <div class="marcadores-resumo">${topMarcadores.map(([m, n]) => `<span class="selo-app ${MARCADORES_NEGATIVOS.includes(m) ? "selo-app--vermelho" : "selo-app--verde"}">${esc(m)} · ${n}</span>`).join("")}</div>` : ""}
 
             <div class="a-secao">Avaliações de motoristas <button type="button" data-acao="avaliar" data-id="${id}">Avaliar</button></div>
-            ${avs.map(renderAvaliacao).join("")}
+            ${avs.length ? avs.map(renderAvaliacao).join("") : '<div class="vazio-app">Este posto ainda não tem avaliações. Seja o primeiro a avaliar!</div>'}
             <p class="a-texto-suave" style="margin-top:12px">As avaliações são feitas por usuários do Posto Inc. para outros usuários. Mostrando as mais recentes.</p>`,
           rodape: `<div class="a-botoes">
               <button type="button" class="a-botao a-botao--claro" data-acao="avaliar" data-id="${id}">${ic("estrela")} Avaliar</button>
@@ -1198,7 +1723,7 @@
         <span class="selo-app selo-app--${classeStatus}">${esc(r.status)}</span>
         <small>${fmtRelativo(r.dias)}</small>
       </div>
-      ${comPosto ? `<button type="button" class="reclamacao__posto" data-acao="abrir-reputacao" data-id="${r.postoId}">${ic("bomba")}${esc(postos[r.postoId].nome)}</button>` : ""}
+      ${comPosto ? `<button type="button" class="reclamacao__posto" data-acao="abrir-reputacao" data-id="${r.postoId}">${ic("bomba")}${esc(postoPorId(r.postoId).nome)}</button>` : ""}
       <b class="reclamacao__titulo">${esc(r.titulo)}</b>
       <small class="reclamacao__autor">${esc(r.autor)}${r.voce ? " (você)" : ""} · ${TIPOS_RECLAMACAO[r.tipo]} · ${combustiveis[r.combustivel] ? combustiveis[r.combustivel].nome : ""}</small>
       <p>${esc(r.relato)}</p>
@@ -1210,7 +1735,7 @@
   }
 
   function painelReputacao(id) {
-    const p = postos[id];
+    const p = postoPorId(id);
     return {
       titulo: "Reputação do posto",
       render() {
@@ -1260,18 +1785,20 @@
   function painelReclamacao(postoId) {
     const combs = tiposCarro[dados.carro.tipo].combustiveis;
     estado.form = {
-      postoId: postoId !== undefined ? Number(postoId) : (estado.postosRota[0] ? estado.postosRota[0].posto.id : 0),
+      postoId: postoId !== undefined ? Number(postoId) : (estado.postosRota[0] ? estado.postosRota[0].posto.id : (postosAtivos()[0] ? postosAtivos()[0].id : null)),
       tipo: "adulteracao", combustivel: combs[0], titulo: "", relato: "", sintomas: [], encaminhar: true
     };
-    const valido = () => estado.form.titulo.trim().length >= 5 && estado.form.relato.trim().length >= 20;
+    const valido = () => estado.form.postoId !== null && estado.form.titulo.trim().length >= 5 && estado.form.relato.trim().length >= 20;
     return {
       titulo: "Nova reclamação",
       render() {
         const f = estado.form;
-        const ordenados = [...postos].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+        const base = postosAtivos();
+        const lista = f.postoId === null || base.some((p) => p.id === Number(f.postoId)) ? base : [postoPorId(f.postoId), ...base];
+        const ordenados = [...lista].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
         return {
           html: `
-            <div class="a-campo"><label for="rc-posto">Posto</label><select id="rc-posto" data-campo="postoId">${ordenados.map((p) => `<option value="${p.id}" ${p.id === Number(f.postoId) ? "selected" : ""}>${esc(p.nome)}</option>`).join("")}</select></div>
+            <div class="a-campo"><label for="rc-posto">Posto</label><select id="rc-posto" data-campo="postoId">${ordenados.length ? ordenados.map((p) => `<option value="${p.id}" ${p.id === Number(f.postoId) ? "selected" : ""}>${esc(p.nome)}${p.endereco ? ` · ${esc(p.endereco)}` : ""}</option>`).join("") : '<option value="">Trace uma rota para escolher o posto</option>'}</select></div>
             <div class="a-campo"><span>Qual foi o problema?</span>
               <div class="segmentado">${Object.entries(TIPOS_RECLAMACAO).map(([k, t]) => `<button type="button" class="${k === f.tipo ? "ativo" : ""}" data-acao="form-tipo-reclamacao" data-valor="${k}">${t}</button>`).join("")}</div>
             </div>
@@ -1316,12 +1843,20 @@
   // =========================================================
   // Vista: alertas e denúncias
   // =========================================================
+  // No mapa real, os alertas valem para os postos da rota e para os que o motorista denunciou
+  function postosParaAlertas() {
+    if (!modoReal()) return postos;
+    const mapa = new Map(postosAtivos().map((p) => [p.id, p]));
+    dados.reclamacoes.forEach((r) => { if (ehReal(r.postoId) && !mapa.has(Number(r.postoId))) mapa.set(Number(r.postoId), postoPorId(r.postoId)); });
+    return [...mapa.values()];
+  }
+
   function renderAlertas() {
-    const todos = postos.map((p) => ({ p, nivel: nivelAlerta(p), rep: reputacao(p) }));
+    const todos = postosParaAlertas().map((p) => ({ p, nivel: nivelAlerta(p), rep: reputacao(p) }));
     const graves = todos.filter((x) => x.nivel === "grave").length;
     const atencao = todos.filter((x) => x.nivel === "atencao").length;
     const totalRecl = todos.reduce((s, x) => s + x.rep.total, 0);
-    const recentes = postos.flatMap((p) => reclamacoesDoPosto(p)).sort((a, b) => a.dias - b.dias).slice(0, 4);
+    const recentes = postosParaAlertas().flatMap((p) => reclamacoesDoPosto(p)).sort((a, b) => a.dias - b.dias).slice(0, 4);
     $("#vista-alertas").innerHTML = `
       <h2 class="a-titulo">Alertas</h2>
       <p class="a-texto-suave" style="margin-top:-10px">Ocorrências da ANP e do ${procon()} e reclamações de motoristas da comunidade Posto Inc.</p>
@@ -1332,10 +1867,12 @@
         <div class="estatistica"><small>${ic("megafone")}Reclamações</small><b>${totalRecl}</b><span>em 12 meses</span></div>
       </div>
       <button type="button" class="a-botao a-botao--bloco" data-acao="nova-reclamacao">${ic("megafone")} Registrar reclamação</button>
+      ${modoReal() ? `<div class="dica" style="margin-top:14px">${ic("info")}<span>O alerta de adulteração aparece quando há autuação da ANP ou denúncia em apuração. Para ver como ele funciona, abra o mapa de demonstração.</span></div>
+      <button type="button" class="a-botao a-botao--claro a-botao--bloco" data-acao="usar-demonstracao">${ic("rota")} Abrir mapa de demonstração</button>` : ""}
       <div class="a-secao" id="titulo-lista-alertas">Postos com alerta</div>
       <div id="lista-alertas"></div>
       <div class="a-secao">Reclamações recentes</div>
-      ${recentes.map((r) => renderReclamacao(r, true)).join("")}
+      ${recentes.length ? recentes.map((r) => renderReclamacao(r, true)).join("") : '<div class="vazio-app">Nenhuma reclamação registrada para os postos desta rota.</div>'}
       <div class="dica" style="margin-top:16px">${ic("escudo")}<span>Além de registrar aqui, faça a denúncia nos canais oficiais da <b>ANP</b> e do <b>${procon()}</b>. O app mostra a fonte, a data e a situação de cada ocorrência e só usa “adulteração” quando há autuação da fiscalização.</span></div>`;
     renderListaAlertas("");
     $("#busca-alertas").addEventListener("input", (ev) => renderListaAlertas(ev.target.value));
@@ -1343,7 +1880,7 @@
 
   function renderListaAlertas(termo) {
     const t = termo.trim().toLowerCase();
-    const lista = postos.map((p) => ({ p, nivel: nivelAlerta(p), rep: reputacao(p) }))
+    const lista = postosParaAlertas().map((p) => ({ p, nivel: nivelAlerta(p), rep: reputacao(p) }))
       .filter((x) => t ? x.p.nome.toLowerCase().includes(t) : x.nivel)
       .sort((a, b) => (a.nivel === "grave" ? 0 : a.nivel ? 1 : 2) - (b.nivel === "grave" ? 0 : b.nivel ? 1 : 2) || a.rep.nota - b.rep.nota);
     $("#titulo-lista-alertas").textContent = t ? "Resultado da busca" : "Postos com alerta";
@@ -1355,7 +1892,7 @@
         <small>${o ? `${fonteRotulo(o)} · ${esc(o.tipo)} · ${esc(o.status)} ${fmtRelativo(o.dias)}` : nivel ? "Reclamação da comunidade em análise" : "Nenhuma ocorrência oficial registrada"}</small>
         <div class="posto-alerta__rodape"><span>Reputação <b>${rep.total < 3 ? "—" : fmt1.format(rep.nota)}</b>${rep.total < 3 ? "" : "/10"} · ${rep.rotulo}</span><span>${rep.total} reclamações</span></div>
       </div>`;
-    }).join("") : '<div class="vazio-app">Nenhum posto encontrado.</div>';
+    }).join("") : `<div class="vazio-app">${t ? "Nenhum posto encontrado." : "Nenhum posto com alerta nesta rota."}</div>`;
   }
 
   // =========================================================
@@ -1410,7 +1947,7 @@
   // =========================================================
   const LEGENDAS_NOTA = ["", "Muito ruim", "Ruim", "Regular", "Bom", "Excelente"];
   function painelAvaliar(id) {
-    const p = postos[id];
+    const p = postoPorId(id);
     estado.form = { nota: 0, marcadores: [], comentario: "", precoConfirmado: false };
     return {
       titulo: "Avaliar posto",
@@ -1602,7 +2139,7 @@
         const lista = [...dados.avaliacoes].sort((a, b) => new Date(b.data) - new Date(a.data));
         return {
           html: lista.length
-            ? lista.map((a) => `<div style="margin-top:8px"><button type="button" class="selo-app" data-acao="abrir-posto" data-id="${a.postoId}">${ic("bomba")}${esc(postos[a.postoId].nome)}</button>${renderAvaliacao({ ...a, autor: dados.perfil.nome, voce: true, nivel: nivelUsuario().nivel, totalAutor: totalAvaliacoesUsuario(), dias: diasDesde(a.data) })}</div>`).join("")
+            ? lista.map((a) => `<div style="margin-top:8px"><button type="button" class="selo-app" data-acao="abrir-posto" data-id="${a.postoId}">${ic("bomba")}${esc(postoPorId(a.postoId).nome)}</button>${renderAvaliacao({ ...a, autor: dados.perfil.nome, voce: true, nivel: nivelUsuario().nivel, totalAutor: totalAvaliacoesUsuario(), dias: diasDesde(a.data) })}</div>`).join("")
             : `<div class="vazio-app">Você ainda não publicou avaliações neste aparelho.<br>Abra um posto e toque em “Avaliar”.</div>`
         };
       }
@@ -1612,21 +2149,22 @@
   function painelAbastecimento() {
     const ult = [...dados.abastecimentos].sort((a, b) => b.hodometro - a.hodometro)[0];
     const combs = tiposCarro[dados.carro.tipo].combustiveis;
-    const postoInicial = estado.postosRota[0] ? estado.postosRota[0].posto.id : 0;
+    const base = postosAtivos().length ? postosAtivos() : postos;
+    const postoInicial = estado.postosRota[0] ? estado.postosRota[0].posto.id : base[0].id;
     estado.form = {
       postoId: postoInicial, combustivel: combs[0], litros: 35,
-      preco: precoDe(postos[postoInicial], combs[0]) || 0,
+      preco: precoDe(postoPorId(postoInicial), combs[0]) || 0,
       hodometro: ult ? ult.hodometro + 400 : 10000, data: new Date().toISOString().slice(0, 10)
     };
     return {
       titulo: "Registrar abastecimento",
       render() {
         const f = estado.form;
-        const disponiveis = postos.filter((p) => precoDe(p, f.combustivel) !== null).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+        const disponiveis = base.filter((p) => precoDe(p, f.combustivel) !== null).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
         const un = combustiveis[f.combustivel].unidade;
         return {
           html: `
-            <div class="a-campo"><label for="ab-posto">Posto</label><select id="ab-posto" data-campo="postoId">${disponiveis.map((p) => `<option value="${p.id}" ${p.id === Number(f.postoId) ? "selected" : ""}>${esc(p.nome)}</option>`).join("")}</select></div>
+            <div class="a-campo"><label for="ab-posto">Posto</label><select id="ab-posto" data-campo="postoId">${disponiveis.map((p) => `<option value="${p.id}" ${p.id === Number(f.postoId) ? "selected" : ""}>${esc(p.nome)}${p.endereco ? ` · ${esc(p.endereco)}` : ""}</option>`).join("")}</select></div>
             <div class="a-campo"><span>Combustível</span>
               <div class="segmentado">${combs.map((c) => `<button type="button" class="${c === f.combustivel ? "ativo" : ""}" data-acao="form-comb-abastecimento" data-valor="${c}">${combustiveis[c].nome}</button>`).join("")}</div>
             </div>
@@ -1645,7 +2183,7 @@
       aoMontar(raiz) {
         $$("[data-campo]", raiz).forEach((i) => i.addEventListener("input", () => {
           estado.form[i.dataset.campo] = i.value;
-          if (i.dataset.campo === "postoId") { estado.form.preco = precoDe(postos[Number(i.value)], estado.form.combustivel); atualizarPainelAtual(); return; }
+          if (i.dataset.campo === "postoId") { estado.form.preco = precoDe(postoPorId(i.value), estado.form.combustivel); atualizarPainelAtual(); return; }
           $("#ab-total").textContent = fmtMoeda.format((Number(estado.form.litros) || 0) * (Number(estado.form.preco) || 0));
         }));
       }
@@ -1680,6 +2218,7 @@
   }
 
   function custosReais() {
+    if (modoReal()) return custosReaisReal();
     if (!estado.rota.length) return [];
     const consumo = consumoMedio();
     const qtd = estado.litros;
@@ -1825,6 +2364,7 @@
             </section>
             <section class="config-grupo">
               <h4>${ic("navegar")}Navegação</h4>
+              ${alt("mapaReal", "Mapa real")}
               ${alt("evitarAlerta", "Evitar postos com alerta de adulteração")}
               ${alt("foraRota", "Mostrar postos fora da rota no mapa")}
               ${alt("valeAPena", "Comparar o custo real (Vale a pena ir?)") /* [vale-a-pena] */}
@@ -1859,6 +2399,8 @@
     app.classList.toggle("tema-escuro", escuro);
     app.classList.toggle("texto-grande", c.texto === "grande");
     svg.classList.toggle("sem-fora-rota", !c.foraRota);
+    aplicarTilesReal();
+    if (modoMapaAplicado !== null && modoMapaAplicado !== modoReal()) calcularRota();
     $("#filtro-alerta").checked = !!c.evitarAlerta;
     app.setAttribute("lang", { pt: "pt-BR", en: "en", es: "es" }[c.idioma] || "pt-BR");
     if (estado.rota.length) atualizarTudo(true);
@@ -2049,7 +2591,7 @@
           html: `
             <img src="img/logo-posto-inc.png" alt="Posto Inc." style="display:block;width:100%;border-radius:16px;margin:6px 0 18px">
             <p>O Posto Inc. traça o seu trajeto, encontra os postos no caminho e compara preços, avaliações da comunidade e carregadores elétricos.</p>
-            <p class="a-texto-suave">Versão 1.0 (protótipo acadêmico). Locais, postos, preços, usuários e avaliações são fictícios.</p>`
+            <p class="a-texto-suave">Versão 1.0 (protótipo acadêmico). Mapa © Esri · postos e rotas © colaboradores do OpenStreetMap.</p>`
         };
       }
     };
@@ -2061,13 +2603,16 @@
   function renderFavoritos() {
     const caixa = $("#vista-favoritos");
     const formRota = estado.form.salvandoRota;
-    const rotas = dados.rotas.map((r) => {
-      const ids = postosNoCaminho(menorCaminho(r.origem, r.destino));
-      const km = rotaKm(r.origem, r.destino);
+    const real = modoReal();
+    const rotas = dados.rotas.filter((r) => !!r.real === real).map((r) => {
+      const ids = r.real ? (r.postosIds || []) : postosNoCaminho(menorCaminho(r.origem, r.destino));
+      const km = r.real ? r.km : rotaKm(r.origem, r.destino);
+      const de = r.real ? r.origem.nome : pontos[r.origem].nome;
+      const para = r.real ? r.destino.nome : pontos[r.destino].nome;
       const favs = ids.filter((id) => dados.favoritos.includes(id)).length;
       return `<div class="cartao-rota">${ic("rota")}
         <div class="cartao-rota__texto" data-acao="carregar-rota" data-id="${r.id}" role="button" tabindex="0">
-          <b>${esc(r.nome)}</b><small>${pontos[r.origem].nome} → ${pontos[r.destino].nome} · ${fmtDistancia(km)}</small>
+          <b>${esc(r.nome)}</b><small>${esc(de)} → ${esc(para)}${km ? ` · ${fmtDistancia(km)}` : ""}</small>
           <small>${ids.length} postos no caminho${favs ? ` · ${favs} favorito${favs > 1 ? "s" : ""}` : ""}</small>
         </div>
         <button type="button" class="botao-icone" data-acao="remover-rota" data-id="${r.id}" aria-label="Remover rota">${ic("lixeira")}</button>
@@ -2075,8 +2620,8 @@
     }).join("");
 
     const naRota = new Map(dadosPostos().map((d) => [d.posto.id, d]));
-    const postosFav = dados.favoritos.map((id) => {
-      const p = postos[id];
+    const postosFav = dados.favoritos.filter((id) => ehReal(id) === real).map((id) => {
+      const p = postoPorId(id);
       const d = naRota.get(id);
       const preco = precoDe(p, estado.combustivel);
       const nota = notaPosto(p);
@@ -2084,7 +2629,7 @@
         <span class="item-posto__num" style="background:#000;color:#d4ab2c">${ic("bomba")}</span>
         <div>
           <div class="item-posto__nome">${esc(p.nome)}</div>
-          <div class="item-posto__info">${estrelas(nota.media)} <b>${fmt1.format(nota.media)}</b> (${nota.total})</div>
+          <div class="item-posto__info">${infoNota(nota)}</div>
           <div class="item-posto__selos">${d ? `<span class="selo-app selo-app--verde">${ic("check")}No trajeto atual · ${d.passou ? "ultrapassado" : fmtDistancia(d.restante)}</span>` : '<span class="selo-app">Fora do trajeto atual</span>'}${p.carregador ? `<span class="selo-app selo-app--azul">${ic("raio")}${p.carregador} kW</span>` : ""}</div>
         </div>
         <div class="item-posto__preco"><b>${preco === null ? "—" : fmtMoeda.format(preco)}</b><small>${combustiveis[estado.combustivel].curto}</small></div>
@@ -2094,7 +2639,7 @@
     caixa.innerHTML = `
       <h2 class="a-titulo">Favoritos</h2>
       <div class="a-secao">Rotas frequentes <button type="button" data-acao="nova-rota">${ic("mais")} Salvar rota atual</button></div>
-      ${formRota ? `<div class="form-inline"><input id="nome-rota" maxlength="30" placeholder="Nome da rota (ex.: Casa → Faculdade)" value="${pontos[estado.origem].nome} → ${pontos[estado.destino].nome}"><button type="button" class="a-botao" data-acao="confirmar-rota">Salvar</button></div>` : ""}
+      ${formRota ? `<div class="form-inline"><input id="nome-rota" maxlength="30" placeholder="Nome da rota (ex.: Casa → Faculdade)" value="${esc(`${nomeOrigem()} → ${nomeDestino()}`)}"><button type="button" class="a-botao" data-acao="confirmar-rota">Salvar</button></div>` : ""}
       ${rotas || '<div class="vazio-app">Nenhuma rota salva. Salve o trajeto que você faz com frequência.</div>'}
       <div class="a-secao">Postos favoritos</div>
       ${postosFav || '<div class="vazio-app">Toque no coração na página de um posto para salvá-lo aqui.</div>'}
@@ -2146,7 +2691,7 @@
       <div class="a-secao">Histórico</div>
       ${lista.length ? lista.map((a) => `<div class="abastecimento">
           <span class="abastecimento__icone">${ic("bomba")}</span>
-          <div><b>${esc(postos[a.postoId].nome)}</b><small>${fmtData.format(new Date(a.data))} · ${fmt1.format(a.litros)} ${combustiveis[a.combustivel].unidade} de ${combustiveis[a.combustivel].nome.toLowerCase()} · ${fmtMoeda.format(a.preco)}/${combustiveis[a.combustivel].unidade}</small><small>${new Intl.NumberFormat("pt-BR").format(a.hodometro)} km${est.trechos[a.id] ? ` · ${fmt1.format(est.trechos[a.id])} km/${un} no trecho` : ""}</small></div>
+          <div><b>${esc(postoPorId(a.postoId).nome)}</b><small>${fmtData.format(new Date(a.data))} · ${fmt1.format(a.litros)} ${combustiveis[a.combustivel].unidade} de ${combustiveis[a.combustivel].nome.toLowerCase()} · ${fmtMoeda.format(a.preco)}/${combustiveis[a.combustivel].unidade}</small><small>${new Intl.NumberFormat("pt-BR").format(a.hodometro)} km${est.trechos[a.id] ? ` · ${fmt1.format(est.trechos[a.id])} km/${un} no trecho` : ""}</small></div>
           <div class="abastecimento__valor"><b>${fmtMoeda.format(a.litros * a.preco)}</b><button type="button" class="selo-app" data-acao="remover-abastecimento" data-id="${a.id}" style="border:0;margin-top:4px">Excluir</button></div>
         </div>`).join("") : '<div class="vazio-app">Nenhum abastecimento registrado.</div>'}`;
   }
@@ -2220,12 +2765,12 @@
     "ir-posto": (id, v) => {
       id = Number(id);
       fecharDialogo();
-      if (nivelAlerta(postos[id]) === "grave" && v !== "confirmado") {
+      if (nivelAlerta(postoPorId(id)) === "grave" && v !== "confirmado") {
         const alt = analisar().maisBarato;
         mostrarDialogo(`
           <span class="dialogo__icone">${ic("alerta")}</span>
           <h4 id="dialogo-titulo">Este posto tem alerta de adulteração</h4>
-          <p>O <b>${esc(postos[id].nome)}</b> foi autuado pela ANP por combustível fora das especificações. Abastecer aqui pode causar falhas e danos ao motor.</p>
+          <p>O <b>${esc(postoPorId(id).nome)}</b> foi autuado pela ANP por combustível fora das especificações. Abastecer aqui pode causar falhas e danos ao motor.</p>
           <div class="dialogo__botoes">
             ${alt ? `<button type="button" class="a-botao" data-acao="abrir-posto-dialogo" data-id="${alt.posto.id}">Ver ${esc(alt.posto.nome)} (${fmtMoeda.format(alt.preco)})</button>` : ""}
             <button type="button" class="a-botao a-botao--claro" data-acao="ir-posto" data-id="${id}" data-valor="confirmado">Ir mesmo assim</button>
@@ -2237,7 +2782,7 @@
       mostrarVista("inicio");
       estado.selecionado = id;
       estado.paradaAlvo = id;
-      mostrarToast(`Navegando até ${postos[id].nome}.`);
+      mostrarToast(`Navegando até ${postoPorId(id).nome}.`);
       iniciarViagem();
     },
     "fechar-dialogo": () => fecharDialogo(),
@@ -2284,35 +2829,107 @@
       salvar(); atualizarPainelAtual();
     },
 
-    "inverter-rota": () => { const f = estado.form;[f.origem, f.destino] = [f.destino, f.origem]; atualizarPainelAtual(); },
+    "inverter-rota": () => {
+      const f = estado.form;
+      [f.origem, f.destino] = [f.destino, f.origem];
+      [f.origemReal, f.destinoReal] = [f.destinoReal, f.origemReal];
+      atualizarPainelAtual();
+    },
+    "form-modo-mapa": (_, v) => { estado.form.modo = v; atualizarPainelAtual(); },
+    "escolher-lugar": (id) => {
+      const l = LUGARES[Number(id)], f = estado.form;
+      if (!l || !f.campoLugar) return;
+      f[f.campoLugar] = { ...l };
+      if (f.campoLugar === "origemReal") f.campoLugar = "destinoReal";
+      atualizarPainelAtual();
+    },
+    "escolher-resultado": (id, campo) => {
+      const x = (estado.form.resultados || [])[Number(id)];
+      if (!x || !estado.form[campo]) return;
+      estado.form[campo] = { nome: x.nome, lat: x.lat, lng: x.lng };
+      estado.form.resultados = [];
+      if (campo === "origemReal") estado.form.campoLugar = "destinoReal";
+      atualizarPainelAtual();
+    },
+    "minha-localizacao": () => {
+      if (!navigator.geolocation) { mostrarToast("Localização indisponível neste navegador."); return; }
+      const form = estado.form;
+      mostrarToast("Buscando sua localização…");
+      navigator.geolocation.getCurrentPosition((pos) => {
+        if (estado.form !== form) return; // o painel foi fechado
+        form.origemReal = { nome: "Minha localização", lat: pos.coords.latitude, lng: pos.coords.longitude };
+        form.campoLugar = "destinoReal";
+        atualizarPainelAtual();
+        mostrarToast("Partida definida na sua localização.");
+      }, () => mostrarToast("Não foi possível obter a localização. Permita o acesso ou digite um endereço."), { enableHighAccuracy: true, timeout: 10000 });
+    },
+    // Mapa de demonstração: simula a localização do usuário no ponto central do mapa (Ponto F)
+    "minha-localizacao-demo": () => {
+      const form = estado.form;
+      mostrarToast("Buscando sua localização…");
+      setTimeout(() => {
+        if (estado.form !== form) return; // o painel foi fechado
+        const ponto = form.destino === "F" ? "C" : "F";
+        form.origem = ponto;
+        atualizarPainelAtual();
+        mostrarToast(`Você está perto do ${pontos[ponto].nome}. Partida definida aí.`);
+      }, reduzirMovimento() ? 0 : 900);
+    },
+    "tentar-rota": () => calcularRota(),
+    "usar-demonstracao": () => {
+      dados.config.mapaReal = false;
+      salvar();
+      calcularRota();
+      aplicarConfig();
+      mostrarToast("Mapa de demonstração ativado. Para voltar, use Configurações ou a barra de busca.");
+    },
     "form-combustivel": (_, v) => { estado.form.combustivel = v; atualizarPainelAtual(); },
     "tracar": () => {
       const f = estado.form;
+      if (f.modo === "real" && mesmoLugar(f.origemReal, f.destinoReal)) { mostrarToast("Escolha um destino diferente da partida."); return; }
       estado.combustivel = f.combustivel;
       estado.litros = f.litros;
+      dados.config.mapaReal = f.modo === "real";
+      salvar();
       fecharPainel();
-      aplicarRota(f.origem, f.destino);
+      if (f.modo === "real") {
+        estado.real.origem = { ...f.origemReal };
+        estado.real.destino = { ...f.destinoReal };
+        calcularRota();
+      } else aplicarRota(f.origem, f.destino);
     },
     "carregar-rota": (id) => {
       const r = dados.rotas.find((x) => x.id === id);
       if (!r) return;
+      fecharPainel();
       mostrarVista("inicio");
-      aplicarRota(r.origem, r.destino);
+      if (r.real) {
+        if (!window.L) { mostrarToast("O mapa real não está disponível agora."); return; }
+        dados.config.mapaReal = true;
+        estado.real.origem = { ...r.origem };
+        estado.real.destino = { ...r.destino };
+        salvar();
+        calcularRota();
+      } else {
+        dados.config.mapaReal = false;
+        salvar();
+        aplicarRota(r.origem, r.destino);
+      }
       mostrarToast(`Rota “${r.nome}” carregada.`);
     },
     "remover-rota": (id) => { dados.rotas = dados.rotas.filter((r) => r.id !== id); salvar(); renderFavoritos(); atualizarTudo(true); },
     "nova-rota": () => { estado.form.salvandoRota = !estado.form.salvandoRota; renderFavoritos(); },
     "confirmar-rota": () => {
-      const nome = ($("#nome-rota").value || "").trim() || `${pontos[estado.origem].nome} → ${pontos[estado.destino].nome}`;
-      dados.rotas.push({ id: "r" + Date.now(), nome, origem: estado.origem, destino: estado.destino });
+      const nome = ($("#nome-rota").value || "").trim() || `${nomeOrigem()} → ${nomeDestino()}`;
+      dados.rotas.push(novaRota(nome));
       estado.form.salvandoRota = false;
       salvar(); renderFavoritos(); atualizarTudo(true);
       mostrarToast("Rota salva nos favoritos.");
     },
     "alternar-rota-salva": () => {
-      const r = dados.rotas.find((x) => x.origem === estado.origem && x.destino === estado.destino);
+      const r = dados.rotas.find(rotaEhAtual);
       if (r) { dados.rotas = dados.rotas.filter((x) => x !== r); mostrarToast("Rota removida dos favoritos."); }
-      else { dados.rotas.push({ id: "r" + Date.now(), nome: `${pontos[estado.origem].nome} → ${pontos[estado.destino].nome}`, origem: estado.origem, destino: estado.destino }); mostrarToast("Rota salva em Favoritos."); }
+      else { dados.rotas.push(novaRota(`${nomeOrigem()} → ${nomeDestino()}`)); mostrarToast("Rota salva em Favoritos."); }
       salvar(); atualizarTudo(true);
     },
 
@@ -2369,17 +2986,20 @@
     },
     "form-comb-abastecimento": (_, v) => {
       estado.form.combustivel = v;
-      const p = postos[Number(estado.form.postoId)];
-      if (precoDe(p, v) === null) estado.form.postoId = postos.find((x) => precoDe(x, v) !== null).id;
-      estado.form.preco = precoDe(postos[Number(estado.form.postoId)], v);
+      const base = postosAtivos().length ? postosAtivos() : postos;
+      if (precoDe(postoPorId(estado.form.postoId), v) === null) {
+        const alternativo = base.find((x) => precoDe(x, v) !== null);
+        if (alternativo) estado.form.postoId = alternativo.id;
+      }
+      estado.form.preco = precoDe(postoPorId(estado.form.postoId), v) || 0;
       atualizarPainelAtual();
     },
     "salvar-abastecimento": () => {
       const f = estado.form;
       const litros = Number(f.litros), preco = Number(f.preco), hodometro = Number(f.hodometro);
       if (!(litros > 0) || !(preco > 0) || !(hodometro >= 0)) { mostrarToast("Confira a quantidade, o preço e o hodômetro."); return; }
-      const mediaRegiao = postos.map((p) => precoDe(p, f.combustivel)).filter((v) => v !== null);
-      const media = mediaRegiao.reduce((s, v) => s + v, 0) / mediaRegiao.length;
+      const mediaRegiao = (postosAtivos().length ? postosAtivos() : postos).map((p) => precoDe(p, f.combustivel)).filter((v) => v !== null);
+      const media = mediaRegiao.length ? mediaRegiao.reduce((s, v) => s + v, 0) / mediaRegiao.length : preco;
       dados.abastecimentos.push({ id: "a" + Date.now(), data: new Date(f.data + "T12:00:00").toISOString(), postoId: Number(f.postoId), combustivel: f.combustivel, litros, preco, hodometro, economia: Math.max(0, Math.round((media - preco) * litros * 100) / 100) });
       salvar(); voltarPainel(); renderAtividade();
       mostrarToast("Abastecimento registrado.");
@@ -2434,6 +3054,7 @@
     document.body.classList.toggle("ampliado", ativo);
     $("#fundo-ampliado").hidden = !ativo;
     if (ativo) ajustarEscala();
+    if (mapaL) setTimeout(() => mapaL.invalidateSize({ pan: false }), 60);
   }
 
   // =========================================================
@@ -2583,6 +3204,7 @@
   filtroEletrico.checked = dados.carro.tipo === "eletrico";
   // Ícones são decorativos: o texto ou o aria-label do botão já descreve a ação
   $$("svg.ic").forEach((s) => { s.setAttribute("aria-hidden", "true"); s.setAttribute("focusable", "false"); });
+  carregarCachePostos();
   montarMapa();
   ligarEventos();
   calcularRota();
@@ -2591,4 +3213,206 @@
   atualizarApresentacao();
   atualizarHora();
   setInterval(atualizarHora, 30000);
+})();
+
+
+// =========================================================
+// Site: interações modernas (animação de entrada, brilho dos cartões,
+// abas dos pilares, teste de sinais, painel do carro)
+// =========================================================
+(() => {
+  "use strict";
+  const $ = (sel, raiz = document) => raiz.querySelector(sel);
+  const $$ = (sel, raiz = document) => [...raiz.querySelectorAll(sel)];
+  const semMovimento = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const dentroDoCelular = (el) => !!el.closest(".celular");
+
+  // ---------- Animação de entrada ao rolar ----------
+  const alvosRevelar = [
+    ".slide__cabecalho", ".lead", ".cartao", ".cartao-info", ".pergunta", ".objetivo-geral",
+    ".lista-check > li", ".texto > p", ".identidade__marca", ".identidade__sistema", ".fontes > li",
+    ".niveis > li", ".exemplo", ".etapas-comunidade > li", ".fluxo > li", ".roteiro > li", ".aviso",
+    ".pilares", ".teste-sinais", ".no-posto", ".denuncia", ".passos-denuncia > li", ".integracoes__abas",
+    ".painel-carro", ".integracoes__texto", ".tags", ".referencias > li", ".encerramento__logo"
+  ].join(",");
+  const elementos = $$(alvosRevelar).filter((el) => !dentroDoCelular(el) && !el.closest(".pilar-painel"));
+  if ("IntersectionObserver" in window && !semMovimento()) {
+    elementos.forEach((el) => {
+      const irmaos = [...el.parentElement.children].filter((x) => x.matches(alvosRevelar));
+      const i = Math.max(0, irmaos.indexOf(el));
+      el.style.setProperty("--atraso", `${Math.min(i, 8) * 70}ms`);
+      el.classList.add("revelar");
+    });
+    const obs = new IntersectionObserver((entradas) => {
+      entradas.forEach((e) => {
+        if (e.isIntersecting) { e.target.classList.add("visivel"); obs.unobserve(e.target); }
+      });
+    }, { rootMargin: "0px 0px -8% 0px", threshold: .08 });
+    elementos.forEach((el) => obs.observe(el));
+  }
+
+  // ---------- Brilho que segue o cursor nos cartões ----------
+  const seletorBrilho = ".cartao, .persona, .cartao-info, .fluxo li, .etapas-comunidade li, .roteiro li, .ficha, .objetivo-geral, .teste-sinais, .no-posto, .denuncia, .pilar-painel, .passos-denuncia li";
+  document.addEventListener("pointermove", (ev) => {
+    if (ev.pointerType !== "mouse") return;
+    const el = ev.target.closest && ev.target.closest(seletorBrilho);
+    if (!el || dentroDoCelular(el)) return;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty("--mx", `${ev.clientX - r.left}px`);
+    el.style.setProperty("--my", `${ev.clientY - r.top}px`);
+  }, { passive: true });
+
+  // ---------- Palavra que troca no subtítulo da capa ----------
+  const rotativo = $("#rotativo");
+  if (rotativo && !semMovimento()) {
+    const palavras = rotativo.dataset.palavras.split("|");
+    let i = 0;
+    setInterval(() => {
+      if (document.hidden) return;
+      rotativo.classList.add("trocando");
+      setTimeout(() => {
+        i = (i + 1) % palavras.length;
+        rotativo.textContent = palavras[i];
+        rotativo.classList.remove("trocando");
+      }, 350);
+    }, 2600);
+  }
+
+  // ---------- Celular da capa inclina acompanhando o mouse ----------
+  const capa = $("#capa");
+  const visual = $("#capa-visual .celular--capa");
+  if (capa && visual && !semMovimento()) {
+    capa.addEventListener("pointermove", (ev) => {
+      if (ev.pointerType !== "mouse") return;
+      const r = capa.getBoundingClientRect();
+      const x = (ev.clientX - r.left) / r.width - .5;
+      const y = (ev.clientY - r.top) / r.height - .5;
+      visual.style.setProperty("--ry", `${(x * 22 - 6).toFixed(2)}deg`);
+      visual.style.setProperty("--rx", `${(-y * 14 + 2).toFixed(2)}deg`);
+    });
+    capa.addEventListener("pointerleave", () => {
+      visual.style.removeProperty("--ry");
+      visual.style.removeProperty("--rx");
+    });
+  }
+
+  // ---------- Abas acessíveis (setas do teclado) ----------
+  function ligarAbas(abas, aoSelecionar) {
+    abas.forEach((aba, i) => {
+      aba.addEventListener("click", () => aoSelecionar(aba, true));
+      aba.addEventListener("keydown", (ev) => {
+        let n = null;
+        if (ev.key === "ArrowRight" || ev.key === "ArrowDown") n = (i + 1) % abas.length;
+        else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") n = (i - 1 + abas.length) % abas.length;
+        else if (ev.key === "Home") n = 0;
+        else if (ev.key === "End") n = abas.length - 1;
+        if (n === null) return;
+        ev.preventDefault();
+        ev.stopPropagation(); // não troca de slide
+        abas[n].focus();
+        aoSelecionar(abas[n], true);
+      });
+    });
+  }
+  function marcarAba(abas, ativa) {
+    abas.forEach((a) => {
+      const sel = a === ativa;
+      a.setAttribute("aria-selected", String(sel));
+      a.tabIndex = sel ? 0 : -1;
+    });
+  }
+
+  // ---------- Pilares: troca automática até o usuário interagir ----------
+  const pilares = $(".pilares");
+  if (pilares) {
+    const abas = $$(".pilar-aba", pilares);
+    let timer = null;
+    let automatico = !semMovimento();
+    const selecionar = (aba, manual) => {
+      marcarAba(abas, aba);
+      $$(".pilar-painel", pilares).forEach((p) => { p.hidden = p.id !== aba.getAttribute("aria-controls"); });
+      if (manual) { automatico = false; parar(); }
+      else reiniciarBarra();
+    };
+    const reiniciarBarra = () => {
+      pilares.classList.remove("tocando");
+      void pilares.offsetWidth;
+      pilares.classList.add("tocando");
+    };
+    const avancar = () => {
+      const i = abas.findIndex((a) => a.getAttribute("aria-selected") === "true");
+      selecionar(abas[(i + 1) % abas.length], false);
+    };
+    const iniciar = () => {
+      if (!automatico || timer) return;
+      reiniciarBarra();
+      timer = setInterval(avancar, 7000);
+    };
+    function parar() {
+      clearInterval(timer);
+      timer = null;
+      pilares.classList.remove("tocando");
+    }
+    ligarAbas(abas, selecionar);
+    pilares.addEventListener("pointerenter", () => { if (automatico) parar(); });
+    pilares.addEventListener("pointerleave", iniciar);
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(([e]) => (e.isIntersecting ? iniciar() : parar()), { threshold: .4 }).observe(pilares);
+    }
+  }
+
+  // ---------- Integrações: CarPlay, Android Auto, Waze e Maps ----------
+  const plataformas = {
+    carplay: {
+      titulo: "Apple CarPlay",
+      descricao: "O Posto Inc. aparece como app na central multimídia do carro: lista dos postos da rota, preços e alertas em letras grandes, com toque único para navegar.",
+      origem: "Posto Inc. no CarPlay",
+      modo: "painel",
+      voz: "“Posto Inc., onde está a gasolina mais barata?”"
+    },
+    androidauto: {
+      titulo: "Android Auto",
+      descricao: "Nos carros com Android Auto, o app funciona do mesmo jeito: postos da rota, preço comparado e selo de confiança, tudo controlado pela tela do carro ou pela voz.",
+      origem: "Posto Inc. no Android Auto",
+      modo: "painel",
+      voz: "“Ok, mostre os postos com etanol mais barato.”"
+    },
+    waze: {
+      titulo: "Waze",
+      descricao: "Durante a navegação no Waze, o Posto Inc. mostra o preço do próximo posto e avisa quando a rota passa por um posto com alerta de adulteração.",
+      origem: "Posto Inc. no Waze",
+      modo: "navegacao",
+      voz: "“Atenção: posto com alerta de adulteração em 800 metros.”"
+    },
+    maps: {
+      titulo: "Google Maps e Apple Maps",
+      descricao: "Ao procurar um posto nos apps de mapas, o motorista vê o preço comparado e o selo de confiança do Posto Inc. e adiciona a parada com um toque.",
+      origem: "Posto Inc. no Maps",
+      modo: "navegacao",
+      voz: "“Adicionar o Posto Ipê como parada.”"
+    }
+  };
+  const abasInt = $$(".int-aba");
+  const tela = $("#tela-carro");
+  if (abasInt.length && tela) {
+    const rota = $(".tela-carro__rota", tela);
+    const mostrar = (aba) => {
+      const p = plataformas[aba.dataset.plataforma];
+      if (!p) return;
+      marcarAba(abasInt, aba);
+      tela.classList.add("trocando");
+      setTimeout(() => {
+        tela.dataset.modo = p.modo;
+        tela.dataset.plataforma = aba.dataset.plataforma;
+        $("#tela-carro-origem").textContent = p.origem;
+        $("#tela-carro-voz").textContent = p.voz;
+        $("#int-titulo").textContent = p.titulo;
+        $("#int-descricao").textContent = p.descricao;
+        void rota.getBoundingClientRect();
+        tela.classList.remove("trocando");
+      }, semMovimento() ? 0 : 220);
+    };
+    tela.dataset.plataforma = "carplay";
+    ligarAbas(abasInt, mostrar);
+  }
 })();
