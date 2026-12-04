@@ -824,6 +824,12 @@
     L.forEach((p, i) => {
       if (p.km >= proximo || i === L.length - 1) { amostra.push(`${p.lat.toFixed(5)},${p.lng.toFixed(5)}`); proximo = p.km + passo; }
     });
+    // Postos já guardados no site (região de Maricá): não depende dos servidores públicos do OpenStreetMap
+    const regiao = window.POSTOS_REGIAO;
+    const margem = RAIO_BUSCA_M / 111000;
+    const naRegiao = (p) => regiao && p.lat >= regiao.area[0] + margem && p.lng >= regiao.area[1] + margem &&
+      p.lat <= regiao.area[2] - margem && p.lng <= regiao.area[3] - margem;
+    if (regiao && L.every(naRegiao)) return regiao.elementos;
     const filtro = `(around:${RAIO_BUSCA_M},${amostra.join(",")})`;
     const consulta = `[out:json][timeout:25];(node["amenity"="fuel"]${filtro};way["amenity"="fuel"]${filtro};);out center tags;`;
     let erro;
@@ -837,6 +843,7 @@
         return r.elements || [];
       } catch (e) { erro = e; }
     }
+    if (regiao) return regiao.elementos; // fora da região, mostra ao menos os postos guardados
     throw erro;
   }
 
